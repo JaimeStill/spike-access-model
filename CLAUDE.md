@@ -5,7 +5,10 @@ document sharing with no relationship store. It is a `code` project run with the
 its goals live in the standards-lab coordinator's roadmap. Start from `context/README.md`.
 `STANDARDS.md` lists the judgement calls the check can't enforce.
 
-- **Check:** `mise run check` runs lint-context and lint-references. `foundation` adds the Go gates
-  with the first module.
-- **Currency:** `mise run currency` reports every `mise.toml` pin behind its latest. `foundation`
-  adds the Go requirements and the image pins.
+- **Check:** `mise run check` runs the Go gates (build, vet, gofmt, fix, tidy, test, lint) in each
+  module `mise.toml`'s `GO_MODULES` lists, then sqlint, lint-context, and lint-references. It needs
+  no PostgreSQL or running service. `mise run integration` runs the built binaries, as `README.md`
+  says.
+- **Run:** `README.md` starts the database and the service and drives them with `warden`.
+- **Currency:** `mise run currency` reports every `mise.toml` pin, and each module's go directive,
+  direct requirements, and Go tools, and the PostgreSQL image, behind their latest.

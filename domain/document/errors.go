@@ -1,0 +1,12 @@
+package document
+
+import "errors"
+
+var (
+	// ErrValidation classifies a command input's rejection; wrapped with the
+	// field's reason, it reaches the wire as a 400's detail.
+	ErrValidation = errors.New("invalid command")
+
+	// ErrUnitMissing reports a unit that does not exist.
+	ErrUnitMissing = errors.New("the unit does not exist")
+)

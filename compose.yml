@@ -1,0 +1,7 @@
+# The spike's PostgreSQL: the development database, and the integration database under the
+# integration profile.
+# See architecture/standards/go-elemental/principles/release-and-ci.md
+name: spike-access-model
+
+include:
+  - compose/postgres.yml

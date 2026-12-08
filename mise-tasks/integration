@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#MISE description="Run warden's integration suite against its built binary, then start a throwaway PostgreSQL on POSTGRES_INTEGRATION_PORT (default 5445), run the integration suite against the built service and a warden built from this checkout, each test on its own database, print the container's logs on a failure, and remove the container whatever the result"
+# See architecture/standards/go-elemental/principles/release-and-ci.md
+set -euo pipefail
+port=${POSTGRES_INTEGRATION_PORT:-5445}
+export COMPOSE_PROJECT_NAME=spike-access-model-integration COMPOSE_PROFILES=integration
+export ACCESS_INTEGRATION_DSN="postgres://app:app@127.0.0.1:$port/app?sslmode=disable"
+
+go test -C tools/warden -race -count=1 -tags integration ./integration/
+
+bin=$(mktemp -d)
+remove() {
+  status=$?
+  set +e
+  if [ "$status" -ne 0 ]; then docker compose logs; fi
+  docker compose down -v || status=1
+  rm -rf "$bin" || status=1
+  exit "$status"
+}
+trap remove EXIT
+
+go build -C tools/warden -race -o "$bin/warden" ./cmd/warden
+export PATH="$bin:$PATH"
+docker compose up -d --wait --build postgres-integration
+go test -race -count=1 -tags integration ./integration/

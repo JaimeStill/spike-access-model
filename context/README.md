@@ -43,8 +43,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 
 - **access** (planned): `sdk/access`, the subjects, resources, grants, groups, labels, and the scope
   predicate, with its own migration set
-- **service** (planned): the web service over units and documents that proves `sdk/access`
-- **warden** (planned): the CLI that runs against the service's API, its own module at `tools/warden`
+- **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
+  in PostgreSQL; it authorizes nothing without `sdk/access`
+- **warden** (built): the CLI with one command per route of the service's API, its own module at
+  [`tools/warden`](../tools/warden/)
 - **dataset** (planned): the generated data at both sizes, and the expected results computed
   independently of the SQL
 - **measurement** (planned): latency and query plans by kind of reader

@@ -1,0 +1,43 @@
+package unit
+
+import (
+	"context"
+
+	"github.com/standards-lab/go-web-sdk"
+
+	"github.com/JaimeStill/spike-access-model/data"
+)
+
+// Service is the unit domain service, one method per endpoint. Queries
+// return data; commands validate their input and return [Identity] only.
+type Service struct {
+	store *store
+}
+
+// New builds the service over the database the domains share and registers
+// its statements for the startup check. It performs no I/O.
+func New(db *data.Database) *Service {
+	return &Service{store: newStore(db)}
+}
+
+// List returns one page of units and the read's paging, honoring the
+// query's page or cursor, sort, and filters. A refused query is the
+// request's error, as [data.Read] states.
+func (s *Service) List(ctx context.Context, q web.Query) ([]Unit, web.Paging, error) {
+	return s.store.list(ctx, q)
+}
+
+// Find returns the unit with the given ID, or sql.ErrNoRows.
+func (s *Service) Find(ctx context.Context, id string) (Unit, error) {
+	return s.store.find(ctx, id)
+}
+
+// Create creates a unit and returns its identity. An invalid input is
+// [ErrValidation], a name a sibling has is [ErrNameTaken], and a parent
+// that does not exist is [ErrParentMissing].
+func (s *Service) Create(ctx context.Context, c CreateUnit) (Identity, error) {
+	if err := c.Validate(); err != nil {
+		return Identity{}, err
+	}
+	return s.store.create(ctx, c)
+}

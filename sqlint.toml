@@ -1,0 +1,17 @@
+# sqlint: the module's SQL conventions, run by `mise run check`.
+# See architecture/standards/go-elemental/principles/dsl-driven-services.md
+engine = "github.com/standards-lab/sqlate/postgres"
+
+[sources]
+sql = "github.com/standards-lab/sqlate"
+
+[statements]
+dirs = ["domain/*/statements"]
+verb_named = true
+delimiter = true
+native_forms = true
+guard = true
+
+[migrations]
+dirs = ["data/migrations"]
+single_statement = true

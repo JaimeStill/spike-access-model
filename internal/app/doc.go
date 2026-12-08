@@ -1,0 +1,57 @@
+// Package app is the composition root. It describes the service as one
+// go-core dependency graph, with one file for each architecture layer the
+// service has, which defines the layer's nodes in its define function:
+//
+//   - infrastructure.go: defineInfrastructure, the lifecycle configuration
+//     and the services the application is composed on;
+//   - domain.go: defineDomain, the domain services, and their /api mount;
+//   - admin.go: defineAdmin, the database's administrative service, which
+//     has no mount;
+//   - server.go: defineServer, the request edge: the readiness the probes
+//     report, the router, and the server;
+//   - routes.go: the list of mounts;
+//   - middleware.go: the router-level middleware stack, outermost first.
+//
+// The package exports:
+//
+//   - [App], the described process, and [New], which describes it and
+//     constructs nothing
+//   - [Nodes], one handle per node of the graph
+//   - [App.Graph] and [App.Nodes], which publish the graph and its handles,
+//     so a caller can Observe or Replace a node before Run
+//   - [App.Roots], the nodes a Build of the whole service starts from
+//   - [App.Run], which builds the graph, runs it under go-core's lifecycle
+//     Coordinator until its context ends, and returns the exit code
+//
+// Nodes start in layer order and drain in reverse. The server orders itself
+// after the schema, so it is alone in the top layer: it starts after every
+// other node and drains first, so in-flight requests complete before what
+// they run on closes.
+//
+// # The layers
+//
+// The infrastructure layer holds the lifecycle config, the logger, the
+// database, which is the PostgreSQL pool, and the sql node, the data
+// package's session and pattern catalog over that pool. infrastructure.go is
+// the service's only file that imports a PostgreSQL provider. The database is
+// schema-bound: a move to another engine changes that file, the migrations,
+// and each statement whose header declares it native.
+//
+// The domain layer has one node for each package under domain/. The /api
+// group needs one caller on every request, through the caller package's
+// middleware, which also wraps the group's 404 and 405 answers: a request no
+// route matches reaches no group middleware. The probes sit outside the group
+// and need no caller.
+//
+// The administrative layer holds the schema, go-database's admin service
+// over the pool. Its Start applies the pending migrations, then prepares
+// every statement a domain registered on the sql node against the live
+// schema, and it is ready only once both pass, so a statement that does not
+// match the schema stops the start. The admin service checks statements
+// through a Seeder alone, so the layer gives it one that declares no state.
+// The service mounts no /admin route.
+//
+// The middleware stack runs RequestID ahead of RequestLogger, so a request's
+// record carries its ID, and Recoverer inside both, so a handler's panic is
+// logged as the 500 it becomes.
+package app

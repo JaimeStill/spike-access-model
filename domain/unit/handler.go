@@ -1,0 +1,80 @@
+package unit
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/standards-lab/go-web-sdk"
+
+	"github.com/JaimeStill/spike-access-model/data"
+)
+
+const maxCommandBody = 1 << 16
+
+type handler struct {
+	service *Service
+	limits  web.Limits
+}
+
+// Routes builds the domain's route group, /units: the list, the read by ID,
+// and the create. limits is the list's paging policy, and logger records
+// the cause of every 5xx the group sends.
+func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
+	h := &handler{service: service, limits: limits}
+	g := web.NewGroup("/units")
+	g.SetErrorWriter(web.NewErrorWriter(logger, status, data.Status))
+	g.HandleErr("GET", "", h.list)
+	g.HandleErr("GET", "/{id}", h.find)
+	g.HandleErr("POST", "", h.create)
+	return g
+}
+
+func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
+	q, err := web.ParseQuery(r.URL.Query(), h.limits)
+	if err != nil {
+		return err
+	}
+	items, paging, err := h.service.List(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging))
+}
+
+func (h *handler) find(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	u, err := h.service.Find(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, u)
+}
+
+func (h *handler) create(w http.ResponseWriter, r *http.Request) error {
+	body, err := web.DecodeJSON[CreateUnit](w, r, maxCommandBody)
+	if err != nil {
+		return err
+	}
+	id, err := h.service.Create(r.Context(), body)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", r.URL.Path+"/"+id.ID)
+	return web.WriteJSON(w, http.StatusCreated, id)
+}
+
+func status(err error) (web.Problem, bool) {
+	switch {
+	case errors.Is(err, ErrValidation):
+		return web.Problem{Status: http.StatusBadRequest}, true
+	case errors.Is(err, ErrNameTaken):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrNameTaken.Error()}, true
+	case errors.Is(err, ErrParentMissing):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrParentMissing.Error()}, true
+	}
+	return web.Problem{}, false
+}
