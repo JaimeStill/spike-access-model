@@ -1,0 +1,76 @@
+# spike-access-model
+
+A spike that tests whether authorization evaluated as SQL, in a service's own database, can carry
+document sharing with no relationship store. [context/README.md](context/README.md) has the question
+and the evidence it needs.
+
+Today the service keeps units, which nest, and documents, each in one unit. `warden` is the command
+line for its API. Every request names its caller, a UUID, which the service logs; nothing is
+authorized yet.
+
+## Run it
+
+You need Docker and [mise](https://mise.jdx.dev), activated in your shell. From the repository's root,
+install the tools, start PostgreSQL, and start the service on 127.0.0.1:8085:
+
+```sh
+mise install
+mise run db:up
+cp secrets.example.json secrets.json
+mise run serve
+```
+
+In a second terminal, also at the root, build `warden` and choose a caller. Any UUID will do:
+
+```sh
+go build -C tools/warden -o ../../bin/warden ./cmd/warden
+export WARDEN_AS=00000000-0000-7000-8000-000000000001
+```
+
+Create a unit and two documents in it. A create prints the new ID, which `cut` keeps for the next
+command:
+
+```sh
+unit=$(bin/warden unit create --name Acme | cut -d ' ' -f 3)
+document=$(bin/warden document create --unit "$unit" --title Plan | cut -d ' ' -f 3)
+bin/warden document create --unit "$unit" --title Budget
+```
+
+List the unit's documents one to a page. `total` counts every match, and `next` is the cursor that
+`--cursor` takes for the page after:
+
+```sh
+bin/warden unit list
+bin/warden document list --unit "$unit" --size 1 --page 2
+next=$(bin/warden document list --unit "$unit" --size 1 | jq -r .next)
+bin/warden document list --unit "$unit" --size 1 --cursor "$next"
+```
+
+Rename a document at the version you last read. The second rename is refused, because the first one
+moved the document to version 2:
+
+```sh
+bin/warden document rename "$document" --version 1 --title "Final plan"
+bin/warden document rename "$document" --version 1 --title "Stale plan"
+bin/warden document get "$document"
+```
+
+`bin/warden --help` lists the commands. The service's terminal shows a `caller` record for each
+request. Stop the service with Ctrl+C, then delete the database and its data:
+
+```sh
+mise run db:reset
+```
+
+`mise run db:down` stops the database and keeps the data.
+
+## Test it
+
+```sh
+mise run check
+mise run integration
+```
+
+The check needs no database. The integration task needs Docker: it runs the built service and the
+built `warden` against a throwaway PostgreSQL, which it removes whatever the result. Both run on your
+machine; the spike has no CI.

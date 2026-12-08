@@ -1,0 +1,207 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"uuid"
+
+	"github.com/standards-lab/go-core/process"
+	"github.com/standards-lab/go-core/process/processtest"
+	"github.com/standards-lab/go-web-sdk"
+
+	"github.com/JaimeStill/spike-access-model/integration"
+)
+
+type terminal struct {
+	service *integration.Service
+	callers []string
+}
+
+func (w *terminal) run(t *testing.T, args ...string) processtest.Result {
+	t.Helper()
+	as := uuid.New().String()
+	w.callers = append(w.callers, as)
+	return w.service.Warden(t, append(args, "--as", as)...)
+}
+
+func (w *terminal) succeed(t *testing.T, args ...string) string {
+	t.Helper()
+	res := w.run(t, args...)
+	if res.Code != process.ExitOK || res.Stderr != "" {
+		t.Fatalf("warden %q = exit %d, stderr %q, want success\nservice:\n%s", args, res.Code, res.Stderr, w.service.Output())
+	}
+	return res.Stdout
+}
+
+func (w *terminal) create(t *testing.T, kind string, args ...string) string {
+	t.Helper()
+	line := w.succeed(t, append([]string{kind, "create"}, args...)...)
+	id := strings.TrimSuffix(strings.TrimPrefix(line, "created "+kind+" "), " at version 1\n")
+	if _, err := uuid.Parse(id); err != nil {
+		t.Fatalf("stdout = %q, want the created %s's ID at version 1", line, kind)
+	}
+	return id
+}
+
+func (w *terminal) refused(t *testing.T, reason string, args ...string) {
+	t.Helper()
+	res := w.run(t, args...)
+	if res.Code != process.ExitFailure || res.Stdout != "" || res.Stderr != reason+"\n" {
+		t.Errorf("warden %q = %+v, want exit %d with %q on stderr alone", args, res, process.ExitFailure, reason)
+	}
+}
+
+func printed[T any](t *testing.T, stdout string) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(stdout), &v); err != nil {
+		t.Fatalf("stdout = %q: %v", stdout, err)
+	}
+	return v
+}
+
+var (
+	callerRecord  = regexp.MustCompile(`msg=caller subject=(\S+)`)
+	requestRecord = regexp.MustCompile(`msg=request .*url\.path=/api/`)
+)
+
+func (w *terminal) assertServiceSawOnlyItsCallers(t *testing.T) {
+	t.Helper()
+	if code := w.service.Stop(t); code != process.ExitOK {
+		t.Errorf("service exit = %d, want %d", code, process.ExitOK)
+	}
+	log := w.service.Output()
+	var logged []string
+	for _, match := range callerRecord.FindAllStringSubmatch(log, -1) {
+		logged = append(logged, match[1])
+	}
+	if !slices.Equal(logged, w.callers) {
+		t.Errorf("the service logged callers %v, want %v:\n%s", logged, w.callers, log)
+	}
+	if got := len(requestRecord.FindAllString(log, -1)); got != len(w.callers) {
+		t.Errorf("the service logged %d API requests, want %d:\n%s", got, len(w.callers), log)
+	}
+}
+
+type titled struct {
+	ID      string `json:"id"`
+	UnitID  string `json:"unit_id"`
+	Title   string `json:"title"`
+	Version int64  `json:"version"`
+}
+
+func assertPages[T any](t *testing.T, w *terminal, want []T, list ...string) {
+	t.Helper()
+	const size = 2
+	last := (len(want) + size - 1) / size
+	for _, by := range []string{"page", "cursor"} {
+		var rows []T
+		next := ""
+		for number := 1; number <= last; number++ {
+			args := append(slices.Clone(list), "--size", strconv.Itoa(size))
+			switch {
+			case by == "page":
+				args = append(args, "--page", strconv.Itoa(number))
+			case number > 1:
+				args = append(args, "--cursor", next)
+			}
+			p := printed[web.Page[T]](t, w.succeed(t, args...))
+			if p.Total == nil || *p.Total != len(want) || p.More != (number < last) || (p.Next != "") != p.More {
+				t.Fatalf("warden %q = %+v, want page %d of %d with a total of %d", args, p, number, last, len(want))
+			}
+			rows = append(rows, p.Items...)
+			next = p.Next
+		}
+		if !reflect.DeepEqual(rows, want) {
+			t.Errorf("%q by %s = %+v, want %+v", list, by, rows, want)
+		}
+	}
+}
+
+func TestWarden_DrivesTheService(t *testing.T) {
+	w := &terminal{service: integration.Start(t, integration.Options{})}
+
+	acme := w.create(t, "unit", "--name", "acme")
+	units := []unit{{ID: acme, Name: "acme", Version: 1}}
+	for i := range 4 {
+		name := fmt.Sprintf("unit-%d", i)
+		id := w.create(t, "unit", "--name", name, "--parent", acme)
+		units = append(units, unit{ID: id, ParentID: &acme, Name: name, Version: 1})
+	}
+	child := units[1].ID
+
+	var documents, inAcme, inChild []titled
+	for i := range 7 {
+		d := titled{UnitID: acme, Title: fmt.Sprintf("title-%d", i), Version: 1}
+		if i%3 == 0 {
+			d.UnitID = child
+		}
+		d.ID = w.create(t, "document", "--unit", d.UnitID, "--title", d.Title)
+		if i == 4 {
+			d.Title, d.Version = "title-4, renamed", 2
+			line := w.succeed(t, "document", "rename", d.ID, "--version", "1", "--title", d.Title)
+			if want := "renamed document " + d.ID + ", now at version 2\n"; line != want {
+				t.Errorf("stdout = %q, want %q", line, want)
+			}
+			if got := printed[titled](t, w.succeed(t, "document", "get", d.ID)); got != d {
+				t.Errorf("document = %+v, want %+v", got, d)
+			}
+		}
+		documents = append(documents, d)
+		if d.UnitID == child {
+			inChild = append(inChild, d)
+		} else {
+			inAcme = append(inAcme, d)
+		}
+	}
+
+	assertPages(t, w, units, "unit", "list", "--sort", "name")
+	assertPages(t, w, documents, "document", "list", "--sort", "title")
+	assertPages(t, w, inAcme, "document", "list", "--sort", "title", "--unit", acme)
+	assertPages(t, w, inChild, "document", "list", "--sort", "title", "--unit", child)
+	w.assertServiceSawOnlyItsCallers(t)
+}
+
+func TestWarden_PrintsTheServicesRefusal(t *testing.T) {
+	w := &terminal{service: integration.Start(t, integration.Options{})}
+	acme := w.create(t, "unit", "--name", "acme")
+	sales := w.create(t, "unit", "--name", "sales", "--parent", acme)
+	plan := titled{UnitID: sales, Title: "final plan", Version: 2}
+	plan.ID = w.create(t, "document", "--unit", sales, "--title", "plan")
+	w.succeed(t, "document", "rename", plan.ID, "--version", "1", "--title", plan.Title)
+
+	w.refused(t, "warden document rename: 412 Precondition Failed: the If-Match version is not the current version",
+		"document", "rename", plan.ID, "--version", "1", "--title", "stale")
+	w.refused(t, "warden unit create: 409 Conflict: a unit with that name already exists under the same parent",
+		"unit", "create", "--name", "sales", "--parent", acme)
+
+	assertPages(t, w, []titled{plan}, "document", "list")
+	assertPages(t, w, []unit{{ID: acme, Name: "acme", Version: 1}, {ID: sales, ParentID: &acme, Name: "sales", Version: 1}}, "unit", "list", "--sort", "name")
+	w.assertServiceSawOnlyItsCallers(t)
+}
+
+func TestWarden_SendsNothingWithoutACaller(t *testing.T) {
+	w := &terminal{service: integration.Start(t, integration.Options{})}
+	for _, args := range [][]string{
+		{"unit", "list"},
+		{"unit", "create", "--name", "acme"},
+	} {
+		res := w.service.Warden(t, args...)
+		if want := "warden " + args[0] + " " + args[1] + ": as: --as or WARDEN_AS: "; res.Code != process.ExitFailure || res.Stdout != "" || !strings.HasPrefix(res.Stderr, want) {
+			t.Errorf("warden %q = %+v, want exit %d with %q on stderr alone", args, res, process.ExitFailure, want)
+		}
+	}
+
+	if p := printed[web.Page[unit]](t, w.succeed(t, "unit", "list")); p.Total == nil || *p.Total != 0 {
+		t.Errorf("units = %+v, want none", p)
+	}
+	w.assertServiceSawOnlyItsCallers(t)
+}

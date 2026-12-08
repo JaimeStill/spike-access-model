@@ -18,6 +18,7 @@
 //   - [Service] is one running process: [Service.Addr], [Service.URL], and
 //     [Service.Client] reach it, and the embedded processtest.Process
 //     stops it and reads its output and exit code.
+//   - [Service.Warden] runs the CLI, tools/warden, once against it.
 //
 // The harness is untagged, so the unit tier type-checks it on every pull
 // request; the suite files carry the integration tag.
