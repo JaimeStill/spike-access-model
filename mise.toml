@@ -1,4 +1,4 @@
-# The tools the check and currency run, and their tasks.
+# The tools the tasks run, the module list the check and currency share, and the tasks.
 min_version = "2026.10.4"
 
 [settings]
@@ -10,11 +10,23 @@ go = "1.27.5"
 golangci-lint = "2.15.0"
 jq = "1.8.2"
 
+[env]
+APP_ENV = "local"
+GO_MODULES = "."
+
 [tasks.check]
-description = "Run lint-context and lint-references; writes nothing"
-run = "scripts/check.sh"
+description = "Build, vet, format, fix, tidy, test, and lint every module in GO_MODULES, vetting, fixing, and linting the integration suite without running it, then run lint-context and lint-references; writes nothing"
+run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
-description = "Report every mise.toml pin behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
+description = "Report every mise.toml pin, and every go directive, direct requirement, and Go tool in GO_MODULES, behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
 run = "scripts/currency.sh"
 quiet = true
+
+[tasks.integration]
+description = "Run the integration suite against the built service, as a subprocess"
+run = "go test -race -count=1 -tags integration ./integration/"
+
+[tasks.serve]
+description = "Run the service on 127.0.0.1:8085"
+run = "go run ./cmd/server"
