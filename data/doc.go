@@ -9,7 +9,7 @@
 //   - [Database], built by [New]: the session and the catalog.
 //     [Database.Register] records a domain's store, and [Database.Verify]
 //     checks every recorded store against the live schema.
-//   - [Migrations] and [AppSet]: the service's own migration set.
+//   - [Migrations]: the service's own migration set.
 //   - [Read] and [Paging]: a projection's collection read as a request
 //     addressed it, and its outcome in the page envelope's terms.
 //   - [Status]: the problem matcher over the libraries' errors.

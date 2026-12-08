@@ -14,9 +14,7 @@ const (
 )
 
 // ReadsConfig is the service-owned read policy: the page size a request gets
-// when it asks for none, and the largest size it may ask for. The SDK holds
-// no policy numbers; this block is their single source, handed to each
-// handler constructor as web.Limits at the route build point. Pointer fields
+// when it asks for none, and the largest size it may ask for. Pointer fields
 // distinguish unset from zero.
 type ReadsConfig struct {
 	DefaultSize *int `json:"default_size"`
@@ -37,12 +35,10 @@ func (c *ReadsConfig) Merge(src *ReadsConfig) {
 		return
 	}
 	if src.DefaultSize != nil {
-		v := *src.DefaultSize
-		c.DefaultSize = &v
+		c.DefaultSize = new(*src.DefaultSize)
 	}
 	if src.MaxSize != nil {
-		v := *src.MaxSize
-		c.MaxSize = &v
+		c.MaxSize = new(*src.MaxSize)
 	}
 }
 
@@ -75,7 +71,7 @@ func (c *ReadsConfig) Finalize(envPrefix string) error {
 	return nil
 }
 
-// Limits hands the finalized policy to a handler constructor.
+// Limits returns the finalized policy as the limits a list handler takes.
 func (c ReadsConfig) Limits() web.Limits {
 	return web.Limits{DefaultSize: *c.DefaultSize, MaxSize: *c.MaxSize}
 }
