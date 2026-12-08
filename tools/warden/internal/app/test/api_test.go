@@ -73,7 +73,7 @@ func run(t *testing.T, args ...string) result {
 	t.Helper()
 	a, stdout, stderr, built := newApp(t)
 	code := a.Run(t.Context(), args)
-	return result{code: code, stdout: stdout.String(), stderr: stderr.String(), built: built.Log()}
+	return result{code: code, stdout: stdout.String(), stderr: stderr.String(), built: *built}
 }
 
 func runAs(t *testing.T, s *service, args ...string) result {

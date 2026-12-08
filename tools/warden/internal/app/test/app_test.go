@@ -3,7 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
-	"slices"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -19,24 +19,11 @@ var shutdownTimeout = lifecycle.NewEnv("WARDEN").ShutdownTimeout
 
 const unreadableDuration = "not-a-duration"
 
-func newApp(t *testing.T) (a *app.App, stdout, stderr *bytes.Buffer, built *apptest.Recorder) {
+func newApp(t *testing.T) (a *app.App, stdout, stderr *bytes.Buffer, built *[]string) {
 	t.Helper()
 	stdout, stderr = new(bytes.Buffer), new(bytes.Buffer)
 	a = app.New(cli.Streams{Stdin: strings.NewReader(""), Stdout: stdout, Stderr: stderr})
 	return a, stdout, stderr, apptest.Builds(a)
-}
-
-func probe(a *app.App) *bool {
-	ran := new(bool)
-	a.Root().Add((&cli.Command{
-		Name:    "probe",
-		Summary: "Build the lifecycle config",
-		Run: func(context.Context, *cli.Invocation) error {
-			*ran = true
-			return nil
-		},
-	}).Use(a.Nodes().LifecycleConfig))
-	return ran
 }
 
 func TestRun_RootHelp(t *testing.T) {
@@ -56,8 +43,8 @@ func TestRun_RootHelp(t *testing.T) {
 			if stderr.Len() != 0 {
 				t.Errorf("stderr = %q, want empty", stderr)
 			}
-			if log := built.Log(); len(log) != 0 {
-				t.Errorf("nodes built = %q, want none", log)
+			if len(*built) != 0 {
+				t.Errorf("nodes built = %q, want none", *built)
 			}
 		})
 	}
@@ -78,8 +65,8 @@ func TestRun_UnknownCommand(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Errorf("stdout = %q, want empty", stdout)
 	}
-	if log := built.Log(); len(log) != 0 {
-		t.Errorf("nodes built = %q, want none", log)
+	if len(*built) != 0 {
+		t.Errorf("nodes built = %q, want none", *built)
 	}
 }
 
@@ -98,101 +85,21 @@ func TestRun_Version(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Errorf("stderr = %q, want empty", stderr)
 	}
-	if log := built.Log(); len(log) != 0 {
-		t.Errorf("nodes built = %q, want none", log)
+	if len(*built) != 0 {
+		t.Errorf("nodes built = %q, want none", *built)
 	}
 }
 
-func TestNew_IsCold(t *testing.T) {
+func TestRun_InvalidShutdownTimeoutSendsNothing(t *testing.T) {
 	t.Setenv(shutdownTimeout, unreadableDuration)
+	s := serve(t, http.StatusOK, "application/json", `{}`)
 
-	a, stdout, stderr, _ := newApp(t)
+	r := runAs(t, s, "unit", "list")
 
-	if stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("New() wrote %q, %q, want nothing", stdout, stderr)
+	if want := "warden unit list: lifecycle config: WARDEN_SHUTDOWN_TIMEOUT"; r.code != process.ExitFailure || !strings.HasPrefix(r.stderr, want) {
+		t.Errorf("result = %+v, want code %d and stderr starting with %q", r, process.ExitFailure, want)
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			t.Errorf("Replace after New() panicked: %v; want the graph unbuilt", r)
-		}
-	}()
-	apptest.Halt(a)
-}
-
-func TestRun_CommandBuildsTheLifecycleConfig(t *testing.T) {
-	t.Setenv(shutdownTimeout, "")
-	a, _, stderr, built := newApp(t)
-	ran := probe(a)
-
-	code := a.Run(context.Background(), []string{"probe"})
-
-	if code != process.ExitOK {
-		t.Errorf("code = %d, want %d; stderr = %q", code, process.ExitOK, stderr)
-	}
-	if !*ran {
-		t.Error("probe did not run")
-	}
-	if want := []string{"lifecycle config"}; !slices.Equal(built.Log(), want) {
-		t.Errorf("nodes built = %q, want %q", built.Log(), want)
-	}
-}
-
-func TestRun_InvalidShutdownTimeoutFailsTheCommand(t *testing.T) {
-	t.Setenv(shutdownTimeout, unreadableDuration)
-	a, _, stderr, _ := newApp(t)
-	ran := probe(a)
-
-	code := a.Run(context.Background(), []string{"probe"})
-
-	if code != process.ExitFailure {
-		t.Errorf("code = %d, want %d", code, process.ExitFailure)
-	}
-	if *ran {
-		t.Error("probe ran, want it stopped by the Build")
-	}
-	if want := "warden probe: lifecycle config: WARDEN_SHUTDOWN_TIMEOUT"; !strings.HasPrefix(stderr.String(), want) {
-		t.Errorf("stderr = %q, want it to start with %q", stderr, want)
-	}
-}
-
-func TestRun_HaltStopsTheCommand(t *testing.T) {
-	t.Setenv(shutdownTimeout, unreadableDuration)
-	a, stdout, stderr, built := newApp(t)
-	ran := probe(a)
-	apptest.Halt(a)
-
-	code := a.Run(context.Background(), []string{"probe"})
-
-	if code != process.ExitFailure {
-		t.Errorf("code = %d, want %d", code, process.ExitFailure)
-	}
-	if *ran {
-		t.Error("probe ran, want it stopped by the Build")
-	}
-	if want := "warden probe: lifecycle config: " + apptest.ErrHalted.Error(); !strings.HasPrefix(stderr.String(), want) {
-		t.Errorf("stderr = %q, want it to start with %q", stderr, want)
-	}
-	if stdout.Len() != 0 {
-		t.Errorf("stdout = %q, want empty", stdout)
-	}
-	if want := []string{"lifecycle config"}; !slices.Equal(built.Log(), want) {
-		t.Errorf("nodes built = %q, want %q", built.Log(), want)
-	}
-}
-
-func TestRun_HaltLeavesVersion(t *testing.T) {
-	a, stdout, stderr, built := newApp(t)
-	apptest.Halt(a)
-
-	code := a.Run(context.Background(), []string{"version"})
-
-	if code != process.ExitOK {
-		t.Errorf("code = %d, want %d; stderr = %q", code, process.ExitOK, stderr)
-	}
-	if stdout.String() != "(devel)\n" {
-		t.Errorf("stdout = %q, want %q", stdout, "(devel)\n")
-	}
-	if log := built.Log(); len(log) != 0 {
-		t.Errorf("nodes built = %q, want none", log)
+	if len(s.requests) != 0 {
+		t.Errorf("sent %+v, want nothing", s.requests)
 	}
 }

@@ -10,6 +10,6 @@
 //   - [Run] runs the built program once with its arguments and returns its
 //     processtest.Result.
 //
-// The harness is untagged, so the unit tier type-checks it on every pull
-// request; the suite files carry the integration tag.
+// The harness is untagged, so the check's build compiles it; the suite files
+// carry the integration tag.
 package integration

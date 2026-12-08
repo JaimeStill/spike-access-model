@@ -13,7 +13,7 @@ import (
 )
 
 // App is the program: its dependency graph and the [Nodes] that describe
-// it, its command tree, and the streams it reads from and reports to.
+// it, its command tree, and the streams it reports to.
 type App struct {
 	graph   *graph.Graph
 	nodes   Nodes
@@ -23,9 +23,8 @@ type App struct {
 
 // New describes the graph, layer by layer, lowest first, builds the command
 // tree, and returns the App. It is cold: it constructs nothing, reads no
-// configuration, and writes nothing until [App.Run]. Every run reads from
-// and writes to streams; only a command that reads standard input reads
-// Stdin.
+// configuration, and writes nothing until [App.Run]. Every run writes to
+// streams, and no command reads its Stdin.
 func New(streams cli.Streams) *App {
 	a := &App{
 		graph: graph.New(),
@@ -60,10 +59,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 // Nodes is the App's graph, one handle per node: the single description of
 // what the program is composed of. Each layer file's define function fills
 // its own part of one Nodes value, and its constructors read the lower
-// layers' nodes from that same value. Each field's node or group is named
-// for the field, its words lowercased and spaced, so LifecycleConfig holds
-// "lifecycle config", the name the dispatcher labels its errors with; the
-// field names the node, and no comment repeats it.
+// layers' nodes from that same value. Each field's node is named for the
+// field, its words lowercased and spaced, so LifecycleConfig holds
+// "lifecycle config", the name the dispatcher labels its errors with.
 type Nodes struct {
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Base            *graph.Node[*url.URL]
