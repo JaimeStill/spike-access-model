@@ -28,13 +28,11 @@ type App struct {
 // Nodes is the App's graph, one handle per node: the single description of
 // what the service is composed of. Each layer file's define function fills
 // its own part of one Nodes value, and its constructors read the lower
-// layers' nodes from that same value. Each field's node or group is named
-// for the field, its words lowercased and spaced, so LifecycleConfig holds
-// "lifecycle config", the name the lifecycle labels its errors with; the
-// field names the node, and no comment repeats it. Reactors is the group
-// each reactor joins with graph.In. No Use reaches the schema or a reactor,
-// so Schema and Reactors are among [App.Roots], and the server orders itself
-// after both so it stays the top layer.
+// layers' nodes from that same value. Each field's node is named for the
+// field, its words lowercased and spaced, so LifecycleConfig holds
+// "lifecycle config", the name the lifecycle labels its errors with. No Use
+// reaches the schema, so Schema is among [App.Roots], and the server orders
+// itself after it so it stays the top layer.
 type Nodes struct {
 	Config *graph.Node[*config.Config]
 	Writer *graph.Node[io.Writer]
@@ -48,8 +46,6 @@ type Nodes struct {
 	Document *graph.Node[*document.Service]
 
 	Schema *graph.Node[*admin.Service]
-
-	Reactors *graph.Group
 
 	Readiness *graph.Node[*lifecycle.Readiness]
 	Router    *graph.Node[*web.Router]
@@ -69,7 +65,6 @@ func New(cfg *config.Config, w io.Writer) *App {
 	defineInfrastructure(a.graph, &a.nodes)
 	defineDomain(a.graph, &a.nodes)
 	defineAdmin(a.graph, &a.nodes)
-	defineReactors(a.graph, &a.nodes)
 	defineServer(a.graph, &a.nodes)
 	return a
 }
@@ -86,13 +81,12 @@ func (a *App) Nodes() Nodes { return a.nodes }
 
 // Roots returns the service's root set, the nodes a Build of the whole
 // service starts from: the server, which reaches the domain nodes and all
-// they run on through the router's Uses, and the schema and the reactors
-// group, which no Use reaches.
-// [App.Run] builds this set plus the lifecycle config node the Coordinator
-// is configured from.
+// they run on through the router's Uses, and the schema, which no Use
+// reaches. [App.Run] builds this set plus the lifecycle config node the
+// Coordinator is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Schema, n.Reactors}
+	return []graph.Ref{n.Server, n.Schema}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,
