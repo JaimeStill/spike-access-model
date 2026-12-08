@@ -79,8 +79,8 @@
 // handler handed, at the construction site, its service, its policy from
 // the config node (cfg.Reads.Limits() for a collection read), and the
 // logger for its error writer (web.NewErrorWriter(logger, ...)). The layer
-// defines the unit domain. The /api group needs one caller on every
-// request, through the caller package's middleware, which also wraps the
+// defines the unit and document domains. The /api group needs one caller on
+// every request, through the caller package's middleware, which also wraps the
 // group's 404 and 405 answers: a request no route matches reaches no group
 // middleware. The probes sit outside the group and need no caller.
 //

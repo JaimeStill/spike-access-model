@@ -12,6 +12,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
 	"github.com/JaimeStill/spike-access-model/internal/config"
 )
@@ -43,7 +44,8 @@ type Nodes struct {
 	Database        *graph.Node[*database.DB]
 	SQL             *graph.Node[*data.Database]
 
-	Unit *graph.Node[*unit.Service]
+	Unit     *graph.Node[*unit.Service]
+	Document *graph.Node[*document.Service]
 
 	Schema *graph.Node[*admin.Service]
 

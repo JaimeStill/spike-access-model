@@ -37,9 +37,11 @@ func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 }
 
 func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
-	for name, tc := range map[string]struct{ drift, names string }{
-		"a column gone":          {"ALTER TABLE unit DROP COLUMN name CASCADE", "create"},
-		"a column of other type": {"ALTER TABLE unit ALTER COLUMN version TYPE text", "unit_view"},
+	for name, tc := range map[string]struct{ drift, domain, statement string }{
+		"a unit column gone":              {"ALTER TABLE unit DROP COLUMN name CASCADE", "unit", "create"},
+		"a unit column of other type":     {"ALTER TABLE unit ALTER COLUMN version TYPE text", "unit", "unit_view"},
+		"a document column gone":          {"ALTER TABLE document DROP COLUMN updated_at", "document", "rename"},
+		"a document column of other type": {"ALTER TABLE document ALTER COLUMN version TYPE text", "document", "document_view"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, data.Migrations())
@@ -50,7 +52,7 @@ func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
 			if r.Code != 1 {
 				t.Errorf("exit = %d, want 1", r.Code)
 			}
-			for _, want := range []string{"service failed", "startup: schema", tc.names} {
+			for _, want := range []string{"service failed", "startup: schema: " + tc.domain + ": ", "query: " + tc.statement + ": "} {
 				if !strings.Contains(r.Stdout, want) {
 					t.Errorf("stdout = %q, want it to name %q", r.Stdout, want)
 				}
@@ -62,13 +64,18 @@ func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
 	}
 }
 
-func TestSchema_UnitTakesAnIDSuppliedAtInsert(t *testing.T) {
+func TestSchema_TablesTakeAnIDSuppliedAtInsert(t *testing.T) {
 	db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, data.Migrations())
-	var id string
-	if err := db.Pool.QueryRow("INSERT INTO unit (id, name) VALUES ($1, 'Acme') RETURNING id", unknownID).Scan(&id); err != nil {
-		t.Fatalf("insert a unit with its ID: %v", err)
-	}
-	if id != unknownID {
-		t.Errorf("id = %s, want the supplied %s", id, unknownID)
+	for _, insert := range []string{
+		"INSERT INTO unit (id, name) VALUES ($1, 'Acme') RETURNING id",
+		"INSERT INTO document (id, unit_id, title) VALUES ($1, $1, 'Plan') RETURNING id",
+	} {
+		var id string
+		if err := db.Pool.QueryRow(insert, unknownID).Scan(&id); err != nil {
+			t.Fatalf("%s: %v", insert, err)
+		}
+		if id != unknownID {
+			t.Errorf("%s = %s, want the supplied %s", insert, id, unknownID)
+		}
 	}
 }

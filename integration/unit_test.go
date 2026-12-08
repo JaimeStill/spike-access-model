@@ -5,7 +5,6 @@ package integration_test
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +27,7 @@ type unit struct {
 	Version  int64   `json:"version"`
 }
 
-func create(t *testing.T, c *webtest.Client, parent any, name string) string {
+func createUnit(t *testing.T, c *webtest.Client, parent any, name string) string {
 	t.Helper()
 	r := c.Post(t, "/api/units", map[string]any{"parent_id": parent, "name": name}, asCaller)
 	u := webtest.Decode[unit](t, r, http.StatusCreated)
@@ -40,10 +39,10 @@ func create(t *testing.T, c *webtest.Client, parent any, name string) string {
 
 func TestUnits_CreateReadAndConflict(t *testing.T) {
 	c := integration.Start(t, integration.Options{}).Client()
-	root := create(t, c, nil, "Acme")
-	other := create(t, c, nil, "Globex")
-	child := create(t, c, root, "Sales")
-	create(t, c, other, "Sales")
+	root := createUnit(t, c, nil, "Acme")
+	other := createUnit(t, c, nil, "Globex")
+	child := createUnit(t, c, root, "Sales")
+	createUnit(t, c, other, "Sales")
 
 	if got := webtest.Decode[unit](t, c.Get(t, "/api/units/"+root, asCaller), http.StatusOK); got != (unit{ID: root, Name: "Acme", Version: 1}) {
 		t.Errorf("root = %+v", got)
@@ -100,7 +99,7 @@ func TestUnits_InvalidInputIs400(t *testing.T) {
 func TestUnits_LongestNameFitsItsIndex(t *testing.T) {
 	c := integration.Start(t, integration.Options{}).Client()
 	longest := strings.Repeat("\U0001F3E2", 200)
-	create(t, c, "urn:uuid:"+create(t, c, nil, longest), longest)
+	createUnit(t, c, "urn:uuid:"+createUnit(t, c, nil, longest), longest)
 }
 
 func TestUnits_ListPagesWithTheExactTotal(t *testing.T) {
@@ -113,11 +112,11 @@ func TestUnits_ListPagesWithTheExactTotal(t *testing.T) {
 		t.Errorf("empty list = %+v", empty)
 	}
 
-	root := create(t, c, nil, "root")
+	root := createUnit(t, c, nil, "root")
 	var want []string
 	for i := range 7 {
 		name := fmt.Sprintf("unit-%d", i)
-		create(t, c, root, name)
+		createUnit(t, c, root, name)
 		want = append(want, name)
 	}
 
@@ -127,38 +126,24 @@ func TestUnits_ListPagesWithTheExactTotal(t *testing.T) {
 			if order == "-name" {
 				slices.Reverse(wanted)
 			}
-			base := "parent_id=" + root + "&size=3&sort=" + order
-			var byNumber, byCursor []string
-			for page := 1; page <= 3; page++ {
-				p := list(fmt.Sprintf("%s&page=%d", base, page))
-				if p.Total == nil || *p.Total != 7 || p.Page != page || p.More != (page < 3) {
-					t.Errorf("page %d = %+v, want a total of 7", page, p)
-				}
-				byNumber = append(byNumber, names(p)...)
-			}
-			for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
-				p := list(base + "&cursor=" + url.QueryEscape(cursor))
-				if p.Total == nil || *p.Total != 7 {
-					t.Errorf("cursor page %d = %+v, want a total of 7", pages+1, p)
-				}
-				byCursor = append(byCursor, names(p)...)
-				cursor = p.Next
-			}
-			if !slices.Equal(byNumber, wanted) || !slices.Equal(byCursor, wanted) {
-				t.Errorf("by number %v, by cursor %v, want %v", byNumber, byCursor, wanted)
+			base := "parent_id=" + root + "&sort=" + order
+			byNumber := pagesByNumber[unit](t, c, "/api/units?"+base, 3, 7)
+			byCursor := pagesByCursor[unit](t, c, "/api/units?"+base, 3, 7)
+			if !slices.Equal(names(byNumber), wanted) || !slices.Equal(names(byCursor), wanted) {
+				t.Errorf("by number %v, by cursor %v, want %v", names(byNumber), names(byCursor), wanted)
 			}
 		})
 	}
 
 	roots := list("parent_id[null]=true")
-	if !slices.Equal(names(roots), []string{"root"}) || *roots.Total != 1 {
+	if !slices.Equal(names(roots.Items), []string{"root"}) || *roots.Total != 1 {
 		t.Errorf("roots = %+v, want the root alone", roots)
 	}
 }
 
-func names(p web.Page[unit]) []string {
-	out := make([]string, len(p.Items))
-	for i, u := range p.Items {
+func names(units []unit) []string {
+	out := make([]string, len(units))
+	for i, u := range units {
 		out[i] = u.Name
 	}
 	return out

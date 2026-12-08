@@ -2,12 +2,9 @@ package unit_test
 
 import (
 	"database/sql/driver"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,11 +13,11 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
-	"github.com/standards-lab/sqlate/query"
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
+	"github.com/JaimeStill/spike-access-model/internal/domaintest"
 )
 
 const (
@@ -32,30 +29,9 @@ var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
-	pool, rec := sqltest.Open(t, responses...)
-	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns()))
-	r := web.NewRouter()
-	limits := web.Limits{DefaultSize: 20, MaxSize: 100, Cursor: true}
-	r.Mount(web.NewModule(unit.Routes(unit.New(db), limits, slog.New(slog.DiscardHandler))))
-	return r, rec
-}
-
-func send(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
-	return rec
-}
-
-func decode[T any](t *testing.T, rec *httptest.ResponseRecorder, status int) T {
-	t.Helper()
-	var v T
-	if rec.Code != status {
-		t.Fatalf("status = %d, want %d: %s", rec.Code, status, rec.Body)
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
-		t.Fatalf("decode %s: %v", rec.Body, err)
-	}
-	return v
+	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
+		return unit.Routes(unit.New(db), limits, logger)
+	}, responses...)
 }
 
 func units(names ...string) sqltest.Response {
@@ -81,8 +57,8 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t, sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{unitID, int64(1)}}})
-			rec := send(h, "POST", "/units", tc.body)
-			if got := decode[unit.Identity](t, rec, http.StatusCreated); got != (unit.Identity{ID: unitID, Version: 1}) {
+			rec := domaintest.Send(h, "POST", "/units", tc.body)
+			if got := domaintest.Decode[unit.Identity](t, rec, http.StatusCreated); got != (unit.Identity{ID: unitID, Version: 1}) {
 				t.Errorf("identity = %+v", got)
 			}
 			if got := rec.Header().Get("Location"); got != "/units/"+unitID {
@@ -123,7 +99,7 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t)
-			problem := decode[web.Problem](t, send(h, tc.method, tc.path, tc.body), http.StatusBadRequest)
+			problem := domaintest.Decode[web.Problem](t, domaintest.Send(h, tc.method, tc.path, tc.body), http.StatusBadRequest)
 			if !strings.Contains(problem.Detail, tc.detail) {
 				t.Errorf("detail = %q, want it to name %q", problem.Detail, tc.detail)
 			}
@@ -135,29 +111,26 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 }
 
 func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
-	violation := func(class error) sqltest.Response {
-		return sqltest.Response{Err: &sqlate.ConstraintError{Constraint: "uq_secret", Class: class, Err: errors.New("engine text")}}
-	}
 	for name, tc := range map[string]struct {
 		response     sqltest.Response
 		method, path string
 		status       int
 		detail       string
 	}{
-		"a duplicate sibling name": {violation(sqlate.ErrUniqueViolation), "POST", "/units", http.StatusConflict, "a unit with that name already exists under the same parent"},
-		"a missing parent":         {violation(sqlate.ErrForeignKeyViolation), "POST", "/units", http.StatusConflict, "the parent unit does not exist"},
-		"a breached check":         {violation(sqlate.ErrCheckViolation), "POST", "/units", http.StatusInternalServerError, ""},
+		"a duplicate sibling name": {domaintest.Violation(sqlate.ErrUniqueViolation), "POST", "/units", http.StatusConflict, "a unit with that name already exists under the same parent"},
+		"a missing parent":         {domaintest.Violation(sqlate.ErrForeignKeyViolation), "POST", "/units", http.StatusConflict, "the parent unit does not exist"},
+		"a breached check":         {domaintest.Violation(sqlate.ErrCheckViolation), "POST", "/units", http.StatusInternalServerError, ""},
 		"an unknown ID":            {units(), "GET", "/units/" + unitID, http.StatusNotFound, ""},
-		"a value not of its type":  {sqltest.Response{Err: fmt.Errorf("%w: engine text", sqlate.ErrInvalidValue)}, "GET", "/units?parent_id=nope", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
-		"an unreachable database":  {sqltest.Response{Err: fmt.Errorf("%w: engine text", sqlate.ErrConnectionFailed)}, "GET", "/units", http.StatusServiceUnavailable, ""},
+		"a value not of its type":  {sqltest.Response{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}, "GET", "/units?parent_id=nope", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
+		"an unreachable database":  {sqltest.Response{Err: fmt.Errorf("%w: %s", sqlate.ErrConnectionFailed, domaintest.EngineText)}, "GET", "/units", http.StatusServiceUnavailable, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, _ := routes(t, tc.response)
-			rec := send(h, tc.method, tc.path, `{"name":"Acme"}`)
-			if problem := decode[web.Problem](t, rec, tc.status); problem.Detail != tc.detail {
+			rec := domaintest.Send(h, tc.method, tc.path, `{"name":"Acme"}`)
+			if problem := domaintest.Decode[web.Problem](t, rec, tc.status); problem.Detail != tc.detail {
 				t.Errorf("detail = %q, want %q", problem.Detail, tc.detail)
 			}
-			for _, leak := range []string{"engine text", "uq_secret"} {
+			for _, leak := range []string{domaintest.EngineText, domaintest.Constraint} {
 				if strings.Contains(rec.Body.String(), leak) {
 					t.Errorf("body = %s, want nothing of the engine's %q", rec.Body, leak)
 				}
@@ -168,7 +141,7 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 
 func TestFind_AnswersTheUnit(t *testing.T) {
 	h, db := routes(t, units("Acme"))
-	got := decode[map[string]any](t, send(h, "GET", "/units/"+unitID, ""), http.StatusOK)
+	got := domaintest.Decode[map[string]any](t, domaintest.Send(h, "GET", "/units/"+unitID, ""), http.StatusOK)
 	want := map[string]any{
 		"id": unitID, "parent_id": parentID, "name": "Acme", "version": 1.0,
 		"created_at": "2026-12-08T12:00:00Z", "updated_at": "2026-12-08T12:00:00Z",
@@ -185,13 +158,13 @@ func TestList_PagesByNumberThenByCursor(t *testing.T) {
 	firstReadsOnePastThePage := sqltest.WithTotal(units("a", "b", "c"), 5)
 	h, db := routes(t, firstReadsOnePastThePage, sqltest.WithTotal(units("c", "d"), 5))
 
-	first := decode[web.Page[unit.Unit]](t, send(h, "GET", "/units?size=2&sort=name", ""), http.StatusOK)
+	first := domaintest.Decode[web.Page[unit.Unit]](t, domaintest.Send(h, "GET", "/units?size=2&sort=name", ""), http.StatusOK)
 	if len(first.Items) != 2 || first.Page != 1 || first.Size != 2 || *first.Total != 5 || !first.More || first.Next == "" {
 		t.Fatalf("first page = %+v", first)
 	}
 
 	next := "/units?size=2&sort=name&cursor=" + url.QueryEscape(first.Next)
-	second := decode[web.Page[unit.Unit]](t, send(h, "GET", next, ""), http.StatusOK)
+	second := domaintest.Decode[web.Page[unit.Unit]](t, domaintest.Send(h, "GET", next, ""), http.StatusOK)
 	if len(second.Items) != 2 || second.Page != 0 || *second.Total != 5 || second.More || second.Next != "" {
 		t.Errorf("continued page = %+v", second)
 	}
@@ -200,14 +173,14 @@ func TestList_PagesByNumberThenByCursor(t *testing.T) {
 	}
 
 	other := "/units?size=2&sort=created_at&cursor=" + url.QueryEscape(first.Next)
-	if rec := send(h, "GET", other, ""); rec.Code != http.StatusBadRequest {
+	if rec := domaintest.Send(h, "GET", other, ""); rec.Code != http.StatusBadRequest {
 		t.Errorf("the cursor under another sort = %d, want 400", rec.Code)
 	}
 }
 
 func TestList_AnEmptyCollectionCountsZero(t *testing.T) {
 	h, _ := routes(t, sqltest.WithTotal(units(), 0))
-	rec := send(h, "GET", "/units", "")
+	rec := domaintest.Send(h, "GET", "/units", "")
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"items":[],"page":1,"size":20,"total":0,"more":false}` {
 		t.Errorf("page = %s", got)
 	}
@@ -226,7 +199,7 @@ func TestList_FiltersBindTheRequestsValues(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t, sqltest.WithTotal(units("a"), 1))
-			decode[web.Page[unit.Unit]](t, send(h, "GET", "/units?"+tc.query, ""), http.StatusOK)
+			domaintest.Decode[web.Page[unit.Unit]](t, domaintest.Send(h, "GET", "/units?"+tc.query, ""), http.StatusOK)
 			call := db.Calls()[0]
 			if !strings.Contains(call.SQL, tc.predicate) || !slices.Equal(call.Args[:len(tc.args)], tc.args) {
 				t.Errorf("call = %q %v, want %q bound to %v", call.SQL, call.Args, tc.predicate, tc.args)

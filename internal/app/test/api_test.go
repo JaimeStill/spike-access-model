@@ -44,6 +44,11 @@ func TestAPI_EveryRequestNeedsACaller(t *testing.T) {
 		{"POST", "/api/units"},
 		{"GET", "/api/units/" + subject},
 		{"DELETE", "/api/units"},
+		{"GET", "/api/documents"},
+		{"POST", "/api/documents"},
+		{"GET", "/api/documents/" + subject},
+		{"PUT", "/api/documents/" + subject},
+		{"DELETE", "/api/documents/" + subject},
 		{"GET", "/api/nothing"},
 		{"GET", "/api"},
 	} {
@@ -98,11 +103,13 @@ func TestAPI_CallerIsLoggedWithTheRequestID(t *testing.T) {
 	}
 }
 
-func TestAPI_UnitListTakesACursor(t *testing.T) {
+func TestAPI_ListsTakeACursor(t *testing.T) {
 	h, db, _ := router(t)
-	rec := serve(h, "GET", "/api/units?cursor=forged", subject)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cursor is malformed") {
-		t.Errorf("a forged cursor = %d %s, want a 400 from the read itself", rec.Code, rec.Body)
+	for _, path := range []string{"/api/units", "/api/documents"} {
+		rec := serve(h, "GET", path+"?cursor=forged", subject)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cursor is malformed") {
+			t.Errorf("%s: a forged cursor = %d %s, want a 400 from the read itself", path, rec.Code, rec.Body)
+		}
 	}
 	if calls := db.Calls(); len(calls) != 0 {
 		t.Errorf("the forged cursor reached the database: %+v", calls)

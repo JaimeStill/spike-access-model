@@ -31,7 +31,7 @@ func newStore(db *data.Database) *store {
 		view:       stmts.Statement("unit_view").Project(query.Scanner[Unit]()),
 		createRows: stmts.Statement("create").Scan(query.Scanner[Identity]()),
 	}
-	db.Register(s)
+	db.Register("unit", s)
 	return s
 }
 

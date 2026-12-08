@@ -2,11 +2,10 @@ package unit
 
 import (
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 	"uuid"
+
+	"github.com/JaimeStill/spike-access-model/text"
 )
 
 const maxNameLength = 200
@@ -34,13 +33,8 @@ type CreateUnit struct {
 // holds a control character. The parent's existence and the name's
 // uniqueness among its siblings are the store's.
 func (c CreateUnit) Validate() error {
-	switch {
-	case strings.TrimSpace(c.Name) == "":
-		return fmt.Errorf("%w: name must not be blank", ErrValidation)
-	case utf8.RuneCountInString(c.Name) > maxNameLength:
-		return fmt.Errorf("%w: name must be at most %d characters", ErrValidation, maxNameLength)
-	case strings.ContainsFunc(c.Name, unicode.IsControl):
-		return fmt.Errorf("%w: name must hold no control character", ErrValidation)
+	if err := text.Check("name", c.Name, maxNameLength); err != nil {
+		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	return nil
 }

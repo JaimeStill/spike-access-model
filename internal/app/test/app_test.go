@@ -260,8 +260,12 @@ func TestRun_UnreachableDatabaseStopsTheStart(t *testing.T) {
 
 func TestRun_StatementNotMatchingTheSchemaStopsTheStart(t *testing.T) {
 	for statement, text := range map[string]string{
-		"create":    "INSERT INTO unit",
-		"unit_view": "FROM unit",
+		"unit: query: create":            "INSERT INTO unit",
+		"unit: query: unit_view":         "FROM unit",
+		"document: query: create":        "INSERT INTO document",
+		"document: query: document_view": "SELECT id, unit_id, title",
+		"document: query: rename":        "UPDATE document",
+		"document: query: version":       "SELECT version FROM document",
 	} {
 		t.Run(statement, func(t *testing.T) {
 			buf := &syncBuffer{}

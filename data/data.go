@@ -2,6 +2,8 @@ package data
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
@@ -15,7 +17,12 @@ type Database struct {
 	*sqlate.DB
 	Catalog *query.Catalog
 
-	stores []query.Verifier
+	stores []registered
+}
+
+type registered struct {
+	name  string
+	store query.Verifier
 }
 
 // New groups a session with the catalog its statements compile against. It
@@ -24,14 +31,22 @@ func New(db *sqlate.DB, catalog *query.Catalog) *Database {
 	return &Database{DB: db, Catalog: catalog}
 }
 
-// Register records store for [Database.Verify]. A domain's constructor calls
-// it once, at wiring; it is not safe for use beside a running Verify.
-func (d *Database) Register(store query.Verifier) {
-	d.stores = append(d.stores, store)
+// Register records store under its domain's name for [Database.Verify]. A
+// domain's constructor calls it once, at wiring; it is not safe for use
+// beside a running Verify.
+func (d *Database) Register(name string, store query.Verifier) {
+	d.stores = append(d.stores, registered{name, store})
 }
 
 // Verify prepares the statements of every registered store against the live
-// schema and joins their failures, each naming its statement.
+// schema and joins their failures, each store's under its name and naming the
+// statements that failed.
 func (d *Database) Verify(ctx context.Context) error {
-	return query.Verify(ctx, d.DB, d.stores...)
+	var errs []error
+	for _, r := range d.stores {
+		if err := r.store.Verify(ctx, d.DB); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", r.name, err))
+		}
+	}
+	return errors.Join(errs...)
 }

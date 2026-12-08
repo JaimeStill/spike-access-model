@@ -1,0 +1,229 @@
+package document_test
+
+import (
+	"database/sql/driver"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/go-web-sdk/webtest"
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/sqltest"
+
+	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/domain/document"
+	"github.com/JaimeStill/spike-access-model/internal/domaintest"
+)
+
+const (
+	documentID = "00000000-0000-7000-8000-000000000001"
+	unitID     = "00000000-0000-7000-8000-00000000000a"
+	nilID      = "00000000-0000-0000-0000-000000000000"
+)
+
+var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
+	t.Helper()
+	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
+		return document.Routes(document.New(db), limits, logger)
+	}, responses...)
+}
+
+func documents(titles ...string) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "unit_id", "title", "version", "created_at", "updated_at"}}
+	for i, title := range titles {
+		id := fmt.Sprintf("00000000-0000-7000-8000-%012d", i+1)
+		r.Rows = append(r.Rows, []driver.Value{id, unitID, title, int64(1), created, created})
+	}
+	return r
+}
+
+func versions(current ...int64) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"version"}}
+	for _, v := range current {
+		r.Rows = append(r.Rows, []driver.Value{v})
+	}
+	return r
+}
+
+func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
+	longest := strings.Repeat("é", 200)
+	for name, tc := range map[string]struct {
+		body string
+		args []any
+	}{
+		"a document":        {`{"unit_id":"` + unitID + `","title":"The plan"}`, []any{unitID, "The plan"}},
+		"a unit by a urn":   {`{"unit_id":"urn:uuid:` + unitID + `","title":"Plan"}`, []any{unitID, "Plan"}},
+		"the nil unit":      {`{"unit_id":"` + nilID + `","title":"Plan"}`, []any{nilID, "Plan"}},
+		"the longest title": {`{"unit_id":"` + unitID + `","title":"` + longest + `"}`, []any{unitID, longest}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{documentID, int64(1)}}})
+			rec := domaintest.Send(h, "POST", "/documents", tc.body)
+			if got := domaintest.Decode[document.Identity](t, rec, http.StatusCreated); got != (document.Identity{ID: documentID, Version: 1}) {
+				t.Errorf("identity = %+v", got)
+			}
+			if got := rec.Header().Get("Location"); got != "/documents/"+documentID {
+				t.Errorf("Location = %q, want the document's path", got)
+			}
+			if calls := db.Calls(); len(calls) != 1 || !slices.Equal(calls[0].Args, tc.args) {
+				t.Errorf("calls = %+v, want one create bound to %v", calls, tc.args)
+			}
+		})
+	}
+}
+
+func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
+	long := strings.Repeat("a", 201)
+	inUnit := func(title string) string { return `{"unit_id":"` + unitID + `","title":"` + title + `"}` }
+	for name, tc := range map[string]struct {
+		method, path, body, ifMatch string
+		status                      int
+		detail                      string
+	}{
+		"create: no body":                  {"POST", "/documents", "", "", 400, "empty body"},
+		"create: an unknown field":         {"POST", "/documents", `{"name":"a"}`, "", 400, "name"},
+		"create: no unit":                  {"POST", "/documents", `{"title":"a"}`, "", 400, "unit_id is required"},
+		"create: a null unit":              {"POST", "/documents", `{"unit_id":null,"title":"a"}`, "", 400, "unit_id is required"},
+		"create: a malformed unit":         {"POST", "/documents", `{"unit_id":"nope","title":"a"}`, "", 400, "body"},
+		"create: no title":                 {"POST", "/documents", `{"unit_id":"` + unitID + `"}`, "", 400, "title must not be blank"},
+		"create: a blank title":            {"POST", "/documents", inUnit(" "), "", 400, "title must not be blank"},
+		"create: a long title":             {"POST", "/documents", inUnit(long), "", 400, "at most 200 characters"},
+		"create: a control character":      {"POST", "/documents", inUnit(`a\u0000b`), "", 400, "control character"},
+		"find: a malformed ID":             {"GET", "/documents/nope", "", "", 400, "UUID"},
+		"list: an unknown filter field":    {"GET", "/documents?unit=a", "", "", 400, `unknown filter field "unit"`},
+		"list: an unknown sort field":      {"GET", "/documents?sort=name", "", "", 400, `unknown sort field "name"`},
+		"list: like on a field not text":   {"GET", "/documents?unit_id%5Blike%5D=0", "", "", 400, "like applies to a text field"},
+		"list: a size over the limit":      {"GET", "/documents?size=101", "", "", 400, "size"},
+		"list: a cursor no page issued":    {"GET", "/documents?cursor=abc", "", "", 400, "cursor is malformed"},
+		"rename: a malformed ID":           {"PUT", "/documents/nope", `{"title":"a"}`, `"1"`, 400, "UUID"},
+		"rename: no version":               {"PUT", "/documents/" + documentID, `{"title":"a"}`, "", 428, "If-Match"},
+		"rename: an unquoted version":      {"PUT", "/documents/" + documentID, `{"title":"a"}`, "1", 400, "If-Match"},
+		"rename: a weak version":           {"PUT", "/documents/" + documentID, `{"title":"a"}`, `W/"1"`, 400, "If-Match"},
+		"rename: any version":              {"PUT", "/documents/" + documentID, `{"title":"a"}`, "*", 400, "If-Match"},
+		"rename: no body":                  {"PUT", "/documents/" + documentID, "", `"1"`, 400, "empty body"},
+		"rename: a move to another unit":   {"PUT", "/documents/" + documentID, inUnit("a"), `"1"`, 400, "unit_id"},
+		"rename: a blank title":            {"PUT", "/documents/" + documentID, `{"title":""}`, `"1"`, 400, "title must not be blank"},
+		"rename: a long title":             {"PUT", "/documents/" + documentID, `{"title":"` + long + `"}`, `"1"`, 400, "at most 200 characters"},
+		"rename: a control character":      {"PUT", "/documents/" + documentID, `{"title":"a\nb"}`, `"1"`, 400, "control character"},
+		"rename: no version, nor any body": {"PUT", "/documents/" + documentID, "", "", 428, "If-Match"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t)
+			var headers []webtest.Header
+			if tc.ifMatch != "" {
+				headers = append(headers, webtest.Header{Name: "If-Match", Value: tc.ifMatch})
+			}
+			problem := domaintest.Decode[web.Problem](t, domaintest.Send(h, tc.method, tc.path, tc.body, headers...), tc.status)
+			if !strings.Contains(problem.Detail, tc.detail) {
+				t.Errorf("detail = %q, want it to name %q", problem.Detail, tc.detail)
+			}
+			if calls := db.Calls(); len(calls) != 0 {
+				t.Errorf("calls = %+v, want none", calls)
+			}
+		})
+	}
+}
+
+func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
+	const body = `{"unit_id":"` + unitID + `","title":"Plan"}`
+	const rename = `{"title":"Plan"}`
+	unreachable := sqltest.Response{Err: fmt.Errorf("%w: %s", sqlate.ErrConnectionFailed, domaintest.EngineText)}
+	for name, tc := range map[string]struct {
+		responses          []sqltest.Response
+		method, path, body string
+		status             int
+		detail             string
+	}{
+		"create: a missing unit":           {[]sqltest.Response{domaintest.Violation(sqlate.ErrForeignKeyViolation)}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
+		"create: a breached check":         {[]sqltest.Response{domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"find: an unknown ID":              {[]sqltest.Response{documents()}, "GET", "/documents/" + documentID, "", http.StatusNotFound, ""},
+		"list: a value not of its type":    {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}}, "GET", "/documents?unit_id=nope", "", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
+		"list: an unreachable database":    {[]sqltest.Response{unreachable}, "GET", "/documents", "", http.StatusServiceUnavailable, ""},
+		"rename: a stale version":          {[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, rename, http.StatusPreconditionFailed, "the If-Match version is not the current version"},
+		"rename: an unknown ID":            {[]sqltest.Response{{Affected: 0}, versions()}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
+		"rename: an unreachable database":  {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
+		"rename: unreachable at the check": {[]sqltest.Response{{Affected: 0}, unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := routes(t, tc.responses...)
+			rec := domaintest.Send(h, tc.method, tc.path, tc.body, webtest.IfMatch(3))
+			if problem := domaintest.Decode[web.Problem](t, rec, tc.status); problem.Detail != tc.detail {
+				t.Errorf("detail = %q, want %q", problem.Detail, tc.detail)
+			}
+			for _, leak := range []string{domaintest.EngineText, domaintest.Constraint} {
+				if strings.Contains(rec.Body.String(), leak) {
+					t.Errorf("body = %s, want nothing of the engine's %q", rec.Body, leak)
+				}
+			}
+		})
+	}
+}
+
+func TestRename_AnswersTheNextVersion(t *testing.T) {
+	h, db := routes(t, sqltest.Response{Affected: 1})
+	rec := domaintest.Send(h, "PUT", "/documents/"+documentID, `{"title":"Final plan"}`, webtest.IfMatch(3))
+	if got := domaintest.Decode[document.Identity](t, rec, http.StatusOK); got != (document.Identity{ID: documentID, Version: 4}) {
+		t.Errorf("identity = %+v, want the document at version 4", got)
+	}
+	calls := db.Calls()
+	if len(calls) != 1 || !slices.Equal(calls[0].Args, []any{"Final plan", documentID, int64(3)}) {
+		t.Errorf("calls = %+v, want one update bound to the title, the ID, and the version sent", calls)
+	}
+}
+
+func TestFind_AnswersTheDocument(t *testing.T) {
+	h, db := routes(t, documents("Plan"))
+	got := domaintest.Decode[map[string]any](t, domaintest.Send(h, "GET", "/documents/"+documentID, ""), http.StatusOK)
+	want := map[string]any{
+		"id": documentID, "unit_id": unitID, "title": "Plan", "version": 1.0,
+		"created_at": "2026-12-08T12:00:00Z", "updated_at": "2026-12-08T12:00:00Z",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("document = %v, want %v", got, want)
+	}
+	if args := db.Calls()[0].Args; !slices.Equal(args, []any{documentID}) {
+		t.Errorf("args = %v, want the ID", args)
+	}
+}
+
+func TestList_PagesAUnitByNumberThenByCursor(t *testing.T) {
+	firstReadsOnePastThePage := sqltest.WithTotal(documents("a", "b", "c"), 5)
+	h, db := routes(t, firstReadsOnePastThePage, sqltest.WithTotal(documents("c", "d"), 5))
+	const list = "/documents?size=2&sort=title&unit_id=" + unitID
+
+	first := domaintest.Decode[web.Page[document.Document]](t, domaintest.Send(h, "GET", list, ""), http.StatusOK)
+	if len(first.Items) != 2 || first.Page != 1 || *first.Total != 5 || !first.More || first.Next == "" {
+		t.Fatalf("first page = %+v", first)
+	}
+	cursor := "&cursor=" + url.QueryEscape(first.Next)
+	second := domaintest.Decode[web.Page[document.Document]](t, domaintest.Send(h, "GET", list+cursor, ""), http.StatusOK)
+	if len(second.Items) != 2 || second.Page != 0 || *second.Total != 5 || second.More || second.Next != "" {
+		t.Errorf("continued page = %+v", second)
+	}
+	for _, call := range db.Calls() {
+		if !strings.Contains(call.SQL, "q.unit_id = CAST($1 AS uuid)") || call.Args[0] != any(unitID) {
+			t.Errorf("call = %q %v, want the unit's documents alone", call.SQL, call.Args)
+		}
+	}
+
+	rec := domaintest.Send(h, "GET", "/documents?size=2&sort=title"+cursor, "")
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("the cursor without its unit = %d, want 400", rec.Code)
+	}
+}
+
+func TestList_AnEmptyCollectionCountsZero(t *testing.T) {
+	h, _ := routes(t, sqltest.WithTotal(documents(), 0))
+	rec := domaintest.Send(h, "GET", "/documents", "")
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"items":[],"page":1,"size":20,"total":0,"more":false}` {
+		t.Errorf("page = %s", got)
+	}
+}
