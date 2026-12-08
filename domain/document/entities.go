@@ -29,9 +29,8 @@ type CreateDocument struct {
 	Title  string     `json:"title"`
 }
 
-// Validate rejects an absent unit, and a title that is blank, longer than
-// 200 characters, or holds a control character. The unit's existence is the
-// store's.
+// Validate rejects an absent unit, and a title [text.Check] refuses, at 200
+// characters. The unit's existence is the store's.
 func (c CreateDocument) Validate() error {
 	if c.UnitID == nil {
 		return fmt.Errorf("%w: unit_id is required", ErrValidation)

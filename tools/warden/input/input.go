@@ -22,20 +22,19 @@ func ID(what, value string) (uuid.UUID, error) {
 }
 
 // Text reports the first rule of the service's names and titles that value
-// breaks: it must not be blank, must be at most 200 characters, and must
-// hold no control character. It also refuses a value that isn't UTF-8,
-// which JSON can't carry unchanged. Its error names what, the flag that
-// held value.
+// breaks: it must not be blank, must be at most 200 characters, must hold
+// no control character, and must be UTF-8 without the replacement character
+// U+FFFD. Its error names what, the flag that held value.
 func Text(what, value string) error {
 	switch {
-	case !utf8.ValidString(value):
-		return errors.New(what + " must be UTF-8")
 	case strings.TrimSpace(value) == "":
 		return errors.New(what + " must not be blank")
 	case utf8.RuneCountInString(value) > maxTextLength:
 		return fmt.Errorf("%s must be at most %d characters", what, maxTextLength)
 	case strings.ContainsFunc(value, unicode.IsControl):
 		return errors.New(what + " must hold no control character")
+	case strings.ContainsRune(value, utf8.RuneError):
+		return errors.New(what + " must be UTF-8, without the replacement character U+FFFD")
 	}
 	return nil
 }

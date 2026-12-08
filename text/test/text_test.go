@@ -15,6 +15,8 @@ func TestCheck(t *testing.T) {
 		"over the limit, in characters": {"éééé", "title must be at most 3 characters"},
 		"a NUL":                         {"a\x00b", "title must hold no control character"},
 		"a line break":                  {"a\nb", "title must hold no control character"},
+		"an invalid byte":               {"a\xff", "title must be UTF-8, without the replacement character U+FFFD"},
+		"a replacement character":       {"a\ufffd", "title must be UTF-8, without the replacement character U+FFFD"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := ""

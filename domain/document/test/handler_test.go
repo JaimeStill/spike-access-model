@@ -97,6 +97,7 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 		"create: a blank title":            {"POST", "/documents", inUnit(" "), "", 400, "title must not be blank"},
 		"create: a long title":             {"POST", "/documents", inUnit(long), "", 400, "at most 200 characters"},
 		"create: a control character":      {"POST", "/documents", inUnit(`a\u0000b`), "", 400, "control character"},
+		"create: an invalid byte":          {"POST", "/documents", inUnit("a\xff"), "", 400, "must be UTF-8"},
 		"find: a malformed ID":             {"GET", "/documents/nope", "", "", 400, "UUID"},
 		"list: an unknown filter field":    {"GET", "/documents?unit=a", "", "", 400, `unknown filter field "unit"`},
 		"list: an unknown sort field":      {"GET", "/documents?sort=name", "", "", 400, `unknown sort field "name"`},
@@ -113,6 +114,7 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 		"rename: a blank title":            {"PUT", "/documents/" + documentID, `{"title":""}`, `"1"`, 400, "title must not be blank"},
 		"rename: a long title":             {"PUT", "/documents/" + documentID, `{"title":"` + long + `"}`, `"1"`, 400, "at most 200 characters"},
 		"rename: a control character":      {"PUT", "/documents/" + documentID, `{"title":"a\nb"}`, `"1"`, 400, "control character"},
+		"rename: an invalid byte":          {"PUT", "/documents/" + documentID, "{\"title\":\"a\xff\"}", `"1"`, 400, "must be UTF-8"},
 		"rename: no version, nor any body": {"PUT", "/documents/" + documentID, "", "", 428, "If-Match"},
 	} {
 		t.Run(name, func(t *testing.T) {

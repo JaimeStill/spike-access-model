@@ -29,9 +29,9 @@ type CreateUnit struct {
 	Name     string     `json:"name"`
 }
 
-// Validate rejects a name that is blank, longer than 200 characters, or
-// holds a control character. The parent's existence and the name's
-// uniqueness among its siblings are the store's.
+// Validate rejects a name [text.Check] refuses, at 200 characters. The
+// parent's existence and the name's uniqueness among its siblings are the
+// store's.
 func (c CreateUnit) Validate() error {
 	if err := text.Check("name", c.Name, maxNameLength); err != nil {
 		return fmt.Errorf("%w: %w", ErrValidation, err)
