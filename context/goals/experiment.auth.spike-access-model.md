@@ -83,7 +83,7 @@ document IDs to `resource` with a later migration.
 
 ## Progress
 
-slices 4/5 committed · standards — · spec — · editor —
+slices 5/5 committed · standards — · spec — · editor —
 
 ## Decisions
 
