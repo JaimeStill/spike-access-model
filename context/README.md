@@ -1,0 +1,56 @@
+# spike-access-model
+
+## Question
+
+Can authorization evaluated as SQL in the service's own database carry document sharing, with no
+relationship store?
+
+Grants apply to organization units, to single documents, and service-wide, and are held by people,
+machines, and nested groups. Labels block a reader despite a grant. Lists are paged with correct
+totals. A web service proves the access module, `sdk/access`, and the `warden` CLI runs against its
+API. A small SpiceDB version on the same generated data is the comparison.
+
+## The decision it changes
+
+go-auth's grant schema and scope predicate, and whether per-document sharing still triggers a
+relationship store. The goal it serves is `experiment.auth`'s intake in the standards-lab roadmap,
+and the strategy it tests is `context/auth-strategy.md` in
+[standards-lab/org](https://github.com/standards-lab/org), sections 2, 3, 9, and 10. Its sub-goal is
+`experiment.auth.spike-access-model`, whose tasks the coordinator's roadmap lists.
+
+A working spike is evidence, not a decision. experiment.auth's intake reads the answer and decides
+what the workspace takes from it. Tokens, login, and group sync belong to spike-identity.
+
+## The evidence
+
+Each item's result gets its own page under `docs/`, linked here when it lands.
+
+1. One predicate decides unit, document, and service-wide grants, for people and machines, on lists,
+   totals, single reads, and commands.
+2. Nested groups work through a recursive query and a closure table, compared on reads and on
+   membership changes.
+3. Labels block a reader despite any grant, in `all` and `any` sets.
+4. Share and revoke are authorized, and take effect on the next read.
+5. Every page and total matches an expected result computed independently of the SQL.
+6. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
+7. SpiceDB makes the same decisions on the same data, with the cost of its checks, lists, and totals.
+8. The recommendation: go-auth's grant schema and scope predicate, and whether per-document sharing
+   still triggers a relationship store.
+
+## The answer
+
+## Capability map
+
+- **access** (planned): `sdk/access`, the subjects, resources, grants, groups, labels, and the scope
+  predicate, with its own migration set
+- **service** (planned): the web service over units and documents that proves `sdk/access`
+- **warden** (planned): the CLI that runs against the service's API, its own module at `tools/warden`
+- **dataset** (planned): the generated data at both sizes, and the expected results computed
+  independently of the SQL
+- **measurement** (planned): latency and query plans by kind of reader
+- **spicedb** (planned): the SpiceDB version, bulk loaded from the same data
+
+## Prior art
+
+`references.toml` lists the repositories this spike reads. go-web-service's organization domain and
+`slab` are the models for the service and the CLI.

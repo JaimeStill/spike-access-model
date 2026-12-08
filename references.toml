@@ -1,0 +1,40 @@
+# Repository references: the repositories this spike reads.
+#
+# Each key maps to the canonical remote for one repository. references.local.toml (not
+# committed) maps the same key to its directory on this machine. The keys match the
+# standards-lab references catalog.
+#
+# See STANDARDS.md, "Dependencies and references"
+
+[repos.go-web-service]
+remote = "https://github.com/standards-lab/go-web-service.git"
+
+[repos.sqlate]
+remote = "https://github.com/standards-lab/sqlate.git"
+
+[repos.go-core]
+remote = "https://github.com/standards-lab/go-core.git"
+
+[repos.go-database]
+remote = "https://github.com/standards-lab/go-database.git"
+
+[repos.go-web-sdk]
+remote = "https://github.com/standards-lab/go-web-sdk.git"
+
+[repos.go-web-sdk-template]
+remote = "https://github.com/standards-lab/go-web-sdk-template.git"
+
+[repos.go-cli-sdk]
+remote = "https://github.com/standards-lab/go-cli-sdk.git"
+
+[repos.go-cli-sdk-template]
+remote = "https://github.com/standards-lab/go-cli-sdk-template.git"
+
+[repos.capstone-mikoshi]
+remote = "https://github.com/JaimeStill/capstone-mikoshi.git"
+
+[repos.architecture]
+remote = "https://github.com/standards-lab/architecture.git"
+
+[repos.org]
+remote = "https://github.com/standards-lab/org.git"
