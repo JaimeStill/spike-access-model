@@ -6,7 +6,10 @@
 // nothing in the runtime exists for the tests' sake.
 //
 //   - [Main] is the suite's TestMain: it builds cmd/server once per run.
-//   - [Options] holds the APP_* overrides one service process adds.
+//   - [Database] makes a throwaway database on the server [DSNEnv] names;
+//     [DatabasePrefix] begins its name.
+//   - [Options] holds the database one service process runs on and the
+//     APP_* overrides it adds.
 //   - [Start] runs the service on a reserved port and returns once it is
 //     live; [Launch] returns without waiting, and [Service.Ready] waits.
 //   - [Run] runs the service once to its exit and returns its stdout,

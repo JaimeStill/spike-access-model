@@ -6,7 +6,7 @@ its goals live in the standards-lab coordinator's roadmap. Start from `context/R
 `STANDARDS.md` lists the judgement calls the check can't enforce.
 
 - **Check:** `mise run check` runs the Go gates (build, vet, gofmt, fix, tidy, test, lint) in each
-  module `mise.toml`'s `GO_MODULES` lists, then lint-context and lint-references. It needs no
-  running service.
+  module `mise.toml`'s `GO_MODULES` lists, then sqlint, lint-context, and lint-references. It needs
+  no PostgreSQL. `mise run integration` runs the suites that do, on a throwaway one.
 - **Currency:** `mise run currency` reports every `mise.toml` pin, and each module's go directive,
-  direct requirements, and Go tools, behind their latest.
+  direct requirements, and Go tools, and the PostgreSQL image, behind their latest.

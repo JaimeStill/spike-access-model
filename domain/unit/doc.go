@@ -1,0 +1,15 @@
+// Package unit is the unit domain: the organization's tree of units, each
+// with an optional parent and a name unique among its siblings, the roots
+// being siblings of each other. It is served under /api/units.
+//
+// The package's API:
+//
+//   - [Service], built by [New]: the domain's operations, one per endpoint.
+//   - [Routes]: the route group the composition root mounts.
+//   - [Unit]: the read shape.
+//   - [CreateUnit]: the create command's input, which validates itself.
+//   - [Identity]: a command's result.
+//   - [ErrValidation]: a command input's rejection, a 400.
+//   - [ErrNameTaken] and [ErrParentMissing]: a create the tree refuses, a
+//     409.
+package unit

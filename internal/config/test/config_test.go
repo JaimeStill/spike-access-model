@@ -11,6 +11,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/spike-access-model/internal/config"
+	"github.com/JaimeStill/spike-access-model/internal/config/configtest"
 )
 
 func TestConfig_MergeOverlaysSetFields(t *testing.T) {
@@ -36,7 +37,7 @@ func TestConfig_MergeOverlaysSetFields(t *testing.T) {
 }
 
 func TestConfig_FinalizeDefaults(t *testing.T) {
-	cfg := &config.Config{}
+	cfg := configtest.Minimal()
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
@@ -58,7 +59,7 @@ func TestConfig_FinalizeReadsEnvUnderPrefix(t *testing.T) {
 	t.Setenv("APP_LOG_LEVEL", "error")
 	t.Setenv("APP_SERVER_PORT", "7070")
 
-	cfg := &config.Config{}
+	cfg := configtest.Minimal()
 	if err := cfg.Finalize("svc"); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
@@ -76,7 +77,7 @@ func TestConfig_FinalizeEnvOverrides(t *testing.T) {
 	t.Setenv("APP_LOG_LEVEL", "debug")
 	t.Setenv("APP_SERVER_PORT", "9090")
 
-	cfg := &config.Config{}
+	cfg := configtest.Minimal()
 	if err := cfg.Finalize("app"); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestConfig_FinalizeRejectsNonPositiveShutdownTimeout(t *testing.T) {
 		t.Run(v, func(t *testing.T) {
 			t.Setenv("APP_SHUTDOWN_TIMEOUT", v)
 
-			cfg := &config.Config{}
+			cfg := configtest.Minimal()
 			err := cfg.Finalize("app")
 			if err == nil {
 				t.Fatalf("Finalize accepted shutdown_timeout %s", v)
@@ -110,7 +111,8 @@ func TestConfig_FinalizeRejectsNonPositiveShutdownTimeout(t *testing.T) {
 }
 
 func TestConfig_FinalizeRejectsNonPositiveFileShutdownTimeout(t *testing.T) {
-	cfg := &config.Config{ShutdownTimeout: libconfig.Duration(-time.Second)}
+	cfg := configtest.Minimal()
+	cfg.ShutdownTimeout = libconfig.Duration(-time.Second)
 	err := cfg.Finalize("")
 	if err == nil || !strings.Contains(err.Error(), "shutdown_timeout must be positive") {
 		t.Errorf("Finalize = %v, want \"shutdown_timeout must be positive\"", err)
@@ -120,7 +122,7 @@ func TestConfig_FinalizeRejectsNonPositiveFileShutdownTimeout(t *testing.T) {
 func TestConfig_FinalizeRejectsUnparsableShutdownTimeout(t *testing.T) {
 	t.Setenv("APP_SHUTDOWN_TIMEOUT", "soon")
 
-	cfg := &config.Config{}
+	cfg := configtest.Minimal()
 	err := cfg.Finalize("app")
 	if err == nil {
 		t.Fatal("Finalize accepted an unparsable APP_SHUTDOWN_TIMEOUT")
@@ -134,7 +136,8 @@ func TestConfig_FinalizeEmptyPrefixReadsNoShutdownOverride(t *testing.T) {
 	t.Setenv("APP_SHUTDOWN_TIMEOUT", "30s")
 	t.Setenv("SHUTDOWN_TIMEOUT", "30s")
 
-	cfg := &config.Config{ShutdownTimeout: libconfig.Duration(3 * time.Second)}
+	cfg := configtest.Minimal()
+	cfg.ShutdownTimeout = libconfig.Duration(3 * time.Second)
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
@@ -155,7 +158,7 @@ func TestConfig_MergeOverlayShutdownTimeoutReplacesBase(t *testing.T) {
 func TestConfig_FinalizeAcceptsLoopbackHosts(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "127.0.0.2", "::1"} {
 		t.Run(host, func(t *testing.T) {
-			cfg := &config.Config{}
+			cfg := configtest.Minimal()
 			cfg.Server.Host = host
 			if err := cfg.Finalize(""); err != nil {
 				t.Fatalf("Finalize: %v", err)
@@ -183,7 +186,7 @@ func wantHostRefused(t *testing.T, err error, host string) {
 func TestConfig_FinalizeRefusesOtherHosts(t *testing.T) {
 	for _, host := range refusedHosts {
 		t.Run(host, func(t *testing.T) {
-			cfg := &config.Config{}
+			cfg := configtest.Minimal()
 			cfg.Server.Host = host
 			wantHostRefused(t, cfg.Finalize(""), host)
 		})
@@ -195,7 +198,7 @@ func TestConfig_FinalizeRefusesOtherHostsFromEnv(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			t.Setenv("APP_SERVER_HOST", host)
 
-			cfg := &config.Config{}
+			cfg := configtest.Minimal()
 			cfg.Server.Host = "127.0.0.1"
 			wantHostRefused(t, cfg.Finalize("app"), host)
 		})
@@ -205,7 +208,7 @@ func TestConfig_FinalizeRefusesOtherHostsFromEnv(t *testing.T) {
 func TestConfig_FinalizeWrapsChildErrors(t *testing.T) {
 	t.Setenv("APP_LOG_LEVEL", "verbose")
 
-	cfg := &config.Config{}
+	cfg := configtest.Minimal()
 	err := cfg.Finalize("app")
 	if err == nil {
 		t.Fatal("Finalize accepted an invalid log level")
@@ -215,8 +218,30 @@ func TestConfig_FinalizeWrapsChildErrors(t *testing.T) {
 	}
 }
 
-func TestReads_FinalizeDefaults(t *testing.T) {
+func TestDatabase_FinalizeRequiresAName(t *testing.T) {
 	cfg := &config.Config{}
+	err := cfg.Finalize("")
+	if err == nil || !strings.Contains(err.Error(), "database: database name required") {
+		t.Errorf("Finalize = %v, want the database block's missing name", err)
+	}
+}
+
+func TestDatabase_MergeOverlaysSetFields(t *testing.T) {
+	base := configtest.Minimal()
+	base.Database.Host = "127.0.0.1"
+
+	overlay := &config.Config{}
+	overlay.Database.Password = "secret"
+
+	base.Merge(overlay)
+
+	if base.Database.Name != "app" || base.Database.Host != "127.0.0.1" || base.Database.Password != "secret" {
+		t.Errorf("Database = %+v, want the base's name and host with the overlay's password", base.Database)
+	}
+}
+
+func TestReads_FinalizeDefaults(t *testing.T) {
+	cfg := configtest.Minimal()
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
@@ -251,7 +276,7 @@ func TestReads_FinalizeEnvOverrides(t *testing.T) {
 	t.Setenv("APP_READS_DEFAULT_SIZE", "25")
 	t.Setenv("APP_READS_MAX_SIZE", "250")
 
-	cfg := &config.Config{}
+	cfg := configtest.Minimal()
 	if err := cfg.Finalize("app"); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
@@ -280,7 +305,7 @@ func TestReads_FinalizeRejectsInvalidPolicy(t *testing.T) {
 			t.Setenv("APP_READS_DEFAULT_SIZE", tc.defaultSize)
 			t.Setenv("APP_READS_MAX_SIZE", tc.maxSize)
 
-			cfg := &config.Config{}
+			cfg := configtest.Minimal()
 			err := cfg.Finalize("app")
 			if err == nil {
 				t.Fatal("Finalize accepted an invalid reads policy")

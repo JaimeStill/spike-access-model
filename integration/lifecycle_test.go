@@ -13,12 +13,14 @@ import (
 	"github.com/JaimeStill/spike-access-model/integration"
 )
 
+type check struct {
+	Name  string `json:"name"`
+	Ready bool   `json:"ready"`
+}
+
 type readiness struct {
-	Status string `json:"status"`
-	Checks []struct {
-		Name  string `json:"name"`
-		Ready bool   `json:"ready"`
-	} `json:"checks"`
+	Status string  `json:"status"`
+	Checks []check `json:"checks"`
 }
 
 func TestLifecycle_BootProbeDrain(t *testing.T) {
@@ -52,9 +54,10 @@ func TestLifecycle_BootProbeDrain(t *testing.T) {
 	}
 }
 
-func TestLifecycle_TwoInstances(t *testing.T) {
-	a := integration.Launch(t, integration.Options{})
-	b := integration.Launch(t, integration.Options{})
+func TestLifecycle_TwoInstancesShareAnEmptyDatabase(t *testing.T) {
+	db := integration.Database(t)
+	a := integration.Launch(t, integration.Options{Database: db})
+	b := integration.Launch(t, integration.Options{Database: db})
 	a.Ready(t)
 	b.Ready(t)
 	if code := a.Stop(t); code != 0 {

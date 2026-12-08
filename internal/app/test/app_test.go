@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +24,7 @@ import (
 	mw "github.com/standards-lab/go-web-sdk/middleware"
 
 	"github.com/JaimeStill/spike-access-model/internal/app"
+	"github.com/JaimeStill/spike-access-model/internal/apptest"
 	"github.com/JaimeStill/spike-access-model/internal/config"
 	"github.com/JaimeStill/spike-access-model/internal/config/configtest"
 )
@@ -71,6 +74,12 @@ func start(t *testing.T, cfg *config.Config) *running {
 	t.Helper()
 	buf := &syncBuffer{}
 	a := app.New(cfg, buf)
+	apptest.ScriptDatabase(t, a, apptest.SchemaCurrent()...)
+	return run(t, a, buf)
+}
+
+func run(t *testing.T, a *app.App, buf *syncBuffer) *running {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{log: buf, stderr: &syncBuffer{}, cancel: cancel, done: make(chan int, 1)}
 	go func() { r.done <- a.Run(ctx, r.stderr) }()
@@ -183,8 +192,8 @@ func TestRun_ReadyzContract(t *testing.T) {
 	if got.Status != "ready" {
 		t.Errorf("readiness status = %q, want ready", got.Status)
 	}
-	want := []check{{Name: "lifecycle", Ready: true}}
-	if len(got.Checks) != len(want) || got.Checks[0] != want[0] {
+	want := []check{{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "schema", Ready: true}}
+	if !slices.Equal(got.Checks, want) {
 		t.Errorf("readiness checks = %+v, want exactly %+v", got.Checks, want)
 	}
 }
@@ -225,6 +234,47 @@ func TestRun_ReadyRecordNamesBoundAddr(t *testing.T) {
 	}
 	if n := len(readyRecord.FindAllString(r.log.String(), -1)); n != 1 {
 		t.Errorf("ready records = %d, want 1", n)
+	}
+}
+
+func wantStartupFailure(t *testing.T, r *running, mentions ...string) {
+	t.Helper()
+	if code := r.exit(t); code != 1 {
+		t.Errorf("Run = %d, want 1", code)
+	}
+	out := r.log.String()
+	for _, mention := range append(mentions, `msg="service failed"`, "startup: ") {
+		if !strings.Contains(out, mention) {
+			t.Errorf("log = %q, want a startup failure naming %q", out, mention)
+		}
+	}
+	if strings.Contains(out, "server ready") {
+		t.Errorf("log = %q, want no ready record", out)
+	}
+}
+
+func TestRun_UnreachableDatabaseStopsTheStart(t *testing.T) {
+	buf := &syncBuffer{}
+	wantStartupFailure(t, run(t, app.New(configtest.Config(t), buf), buf), "database")
+}
+
+func TestRun_StatementNotMatchingTheSchemaStopsTheStart(t *testing.T) {
+	for statement, text := range map[string]string{
+		"create":    "INSERT INTO unit",
+		"unit_view": "FROM unit",
+	} {
+		t.Run(statement, func(t *testing.T) {
+			buf := &syncBuffer{}
+			a := app.New(configtest.Config(t), buf)
+			rec := apptest.ScriptDatabase(t, a, apptest.SchemaCurrent()...)
+			rec.FailPrepare = func(query string) error {
+				if strings.Contains(query, text) {
+					return errors.New("column does not exist")
+				}
+				return nil
+			}
+			wantStartupFailure(t, run(t, a, buf), "schema", statement, "column does not exist")
+		})
 	}
 }
 

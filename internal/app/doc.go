@@ -6,6 +6,8 @@
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
+//   - admin.go: defineAdmin, the database's administrative service, which
+//     has no mount;
 //   - reactors.go: defineReactors, the process-lifetime entry points an
 //     occurrence drives, each a node whose value is a go-core
 //     reactor.Reactor;
@@ -16,34 +18,34 @@
 //
 // [Nodes] holds one handle per node, the single description of what the
 // service is composed of: each define function fills its own part of one
-// Nodes value, declaring each node's order and group membership on its
-// Define line, and its constructors, methods on *Nodes, read the lower
-// layers' nodes from it with Use; [Nodes] states how each field names its
-// node. [App] is the described process. [New] is the cold start: it
-// describes the graph, layer by layer, lowest first, constructs nothing,
-// and cannot fail. [App.Graph] and [App.Nodes] publish the graph and its
-// handles, so a caller can Observe or Replace a node before Run. [App.Run]
-// is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
-// builds [App.Roots], the server and the reactors group, plus the lifecycle
-// config node, hands the System to go-core's lifecycle Coordinator, and
-// returns the process exit code. A constructor's error fails the Build,
-// and Run writes "service failed: " and the error, which names the failing
-// node, to the stderr it is given; a wiring mistake panics during Build.
+// Nodes value, declaring each node's order and group membership on its Define
+// line, and its constructors, methods on *Nodes, read the lower layers' nodes
+// from it with Use; [Nodes] states how each field names its node. [App] is
+// the described process. [New] is the cold start: it describes the graph,
+// layer by layer, lowest first, constructs nothing, and cannot fail.
+// [App.Graph] and [App.Nodes] publish the graph and its handles, so a caller
+// can Observe or Replace a node before Run. [App.Run] is the hot start plus
+// shutdown: it runs a go-web-sdk web.Service, which builds [App.Roots], the
+// server, the schema, and the reactors group, plus the lifecycle config node,
+// hands the System to go-core's lifecycle Coordinator, and returns the
+// process exit code. A constructor's error fails the Build, and Run writes
+// "service failed: " and the error, which names the failing node, to the
+// stderr it is given; a wiring mistake panics during Build.
 //
 // What a node takes part in is inferred from its value's methods: a
 // lifecycle.Starter or Stopper is started or stopped, a Subsystem is both, a
 // ReadyStarter (a Starter that also implements Ready) joins the readiness
 // probe, and a Monitored has its runtime error watched. A value with Ready
-// but no Start joins no readiness check. Nodes start in layer order and
-// drain in reverse. The server orders itself after the reactors group, so
-// it is alone in the top layer: it starts after every other node and drains
-// first, so in-flight requests complete before what they run on closes. The
-// service's logger reaches the server, the middleware, and every mount's
-// error writer. The probes register on the router's native mux, outside
-// every module's middleware, query live on every request through the
+// but no Start joins no readiness check. Nodes start in layer order and drain
+// in reverse. The server orders itself after the schema and the reactors
+// group, so it is alone in the top layer: it starts after every other node
+// and drains first, so in-flight requests complete before what they run on
+// closes. The service's logger reaches the server, the middleware, and every
+// mount's error writer. The probes register on the router's native mux,
+// outside every module's middleware, query live on every request through the
 // readiness node's value, and report the Coordinator's status under the
-// "lifecycle" name, ahead of the nodes' own checks in layer, then
-// definition, order.
+// "lifecycle" name, ahead of the nodes' own checks in layer, then definition,
+// order.
 //
 // Routes and reactors are the two ways the running process is entered: a
 // caller drives a route, and an occurrence the process receives or
@@ -56,13 +58,14 @@
 // # The layers
 //
 // The infrastructure layer holds the lifecycle config the Coordinator is
-// configured from and the services the application is composed on, read
-// from the config node: the logger, written to the writer node. Each
-// service is its own node, with any order it needs declared on its Define
-// line. A service whose value implements lifecycle.Subsystem takes part in
-// startup and shutdown through its own methods, and its constructor opens
-// nothing: connectivity belongs to its Start, so a failed Build leaks no
-// connections.
+// configured from and the services the application is composed on, read from
+// the config node: the logger, written to the writer node; the database, the
+// PostgreSQL pool; and the sql node, the data package's session and pattern
+// catalog over that pool. Each service is its own node, with any order it
+// needs declared on its Define line. A service whose value implements
+// lifecycle.Subsystem takes part in startup and shutdown through its own
+// methods, and its constructor opens nothing: connectivity belongs to its
+// Start, so a failed Build leaks no connections.
 //
 // The domain layer has one node per domain layer. Domain services are
 // defined in the module's base-layer domain packages, one package per
@@ -76,7 +79,18 @@
 // handler handed, at the construction site, its service, its policy from
 // the config node (cfg.Reads.Limits() for a collection read), and the
 // logger for its error writer (web.NewErrorWriter(logger, ...)). The layer
-// defines no node yet, and the /api group is empty.
+// defines the unit domain. The /api group needs one caller on every
+// request, through the caller package's middleware, which also wraps the
+// group's 404 and 405 answers: a request no route matches reaches no group
+// middleware. The probes sit outside the group and need no caller.
+//
+// The administrative layer holds the schema, go-database's admin service
+// over the pool. Its Start applies the pending migrations, then prepares
+// every statement a domain registered on the sql node against the live
+// schema, and it is ready only once both pass, so a statement that does not
+// match the schema stops the start. The admin service checks statements
+// through a Seeder alone, so the layer gives it one that declares no state.
+// The service mounts no /admin route.
 //
 // A reactor runs for the process lifetime, driven by an occurrence (a
 // subscription, an interval, a wake on demand) rather than a caller, the

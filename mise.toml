@@ -5,6 +5,7 @@ min_version = "2026.10.4"
 task.run_auto_install = false
 
 [tools]
+"aqua:google/go-containerregistry" = "0.22.1"
 "github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
 go = "1.27.5"
 golangci-lint = "2.15.0"
@@ -15,18 +16,27 @@ APP_ENV = "local"
 GO_MODULES = "."
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module in GO_MODULES, vetting, fixing, and linting the integration suite without running it, then run lint-context and lint-references; writes nothing"
-run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
+description = "Build, vet, format, fix, tidy, test, and lint every module in GO_MODULES, vetting, fixing, and linting the integration suite without running it, then sqlint the SQL files, then run lint-context and lint-references; needs no PostgreSQL and writes nothing"
+run = ["scripts/check/go.sh", "scripts/check/sqlint.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
-description = "Report every mise.toml pin, and every go directive, direct requirement, and Go tool in GO_MODULES, behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
+description = "Report every mise.toml pin, every go directive, direct requirement, and Go tool in GO_MODULES, and every compose Dockerfile's base image behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
 run = "scripts/currency.sh"
 quiet = true
 
-[tasks.integration]
-description = "Run the integration suite against the built service, as a subprocess"
-run = "go test -race -count=1 -tags integration ./integration/"
+[tasks."db:up"]
+description = "Build and start the development PostgreSQL on POSTGRES_PORT (default 5444) and wait until it is healthy"
+run = "docker compose up -d --wait --build"
+
+[tasks."db:down"]
+description = "Stop the development PostgreSQL, keeping its volume"
+run = "docker compose down"
+
+[tasks."db:reset"]
+description = "Stop the development PostgreSQL and delete its volume"
+run = "docker compose down -v"
 
 [tasks.serve]
-description = "Run the service on 127.0.0.1:8085"
+description = "Run the service on 127.0.0.1:8085 against the development PostgreSQL on POSTGRES_PORT (default 5444), with the password in secrets.json, which is copied from secrets.example.json"
+env = { APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}" }
 run = "go run ./cmd/server"

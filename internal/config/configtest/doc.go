@@ -5,6 +5,7 @@
 //
 // The package exports:
 //
+//   - [Minimal], the root configuration with only its required fields set
 //   - [Config], which returns a finalized root configuration whose
 //     composition performs no I/O
 package configtest

@@ -7,6 +7,7 @@ import (
 	libconfig "github.com/standards-lab/go-core/config"
 	"github.com/standards-lab/go-core/lifecycle"
 	"github.com/standards-lab/go-core/logging"
+	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-web-sdk"
 )
 
@@ -24,9 +25,10 @@ const (
 type Config struct {
 	lifecycle.Config
 
-	Log    logging.Config `json:"log"`
-	Server web.Config     `json:"server"`
-	Reads  ReadsConfig    `json:"reads"`
+	Log      logging.Config  `json:"log"`
+	Server   web.Config      `json:"server"`
+	Database database.Config `json:"database"`
+	Reads    ReadsConfig     `json:"reads"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -38,20 +40,21 @@ func (c *Config) Merge(src *Config) {
 	c.Config.Merge(&src.Config)
 	c.Log.Merge(&src.Log)
 	c.Server.Merge(&src.Server)
+	c.Database.Merge(&src.Database)
 	c.Reads.Merge(&src.Reads)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
-// first, and validates. It satisfies the config package's Load contract.
-// The lifecycle block's error returns as it is, unlabelled, since it names
-// its own key or variable: it applies the 10s default shutdown timeout,
-// reads <PREFIX>_SHUTDOWN_TIMEOUT, and rejects a non-positive timeout, on
-// which the lifecycle coordinator panics. The server block defaults to
-// 127.0.0.1:8085, and its host, whichever layer or variable set it, must be
-// a literal loopback IP address: a host name is refused, localhost
-// included. An empty prefix composes empty variable names, which read as no
-// override, so it disables every environment override; tests use this
-// hermetic form.
+// first, and validates. It satisfies the config package's Load contract. The
+// lifecycle block's error returns as it is, unlabelled, since it names its
+// own key or variable: it applies the 10s default shutdown timeout, reads
+// <PREFIX>_SHUTDOWN_TIMEOUT, and rejects a non-positive timeout, on which the
+// lifecycle coordinator panics. The server block defaults to 127.0.0.1:8085,
+// and its host, whichever layer or variable set it, must be a literal
+// loopback IP address: a host name is refused, localhost included. The
+// database block requires a name. An empty prefix composes empty variable
+// names, which read as no override, so it disables every environment
+// override; tests use this hermetic form.
 func (c *Config) Finalize(envPrefix string) error {
 	if err := c.Config.Finalize(envPrefix); err != nil {
 		return err
@@ -61,6 +64,9 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.finalizeServer(envPrefix); err != nil {
 		return fmt.Errorf("server: %w", err)
+	}
+	if err := c.Database.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("database: %w", err)
 	}
 	if err := c.Reads.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("reads: %w", err)

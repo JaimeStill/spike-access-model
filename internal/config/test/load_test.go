@@ -23,10 +23,15 @@ func inDir(t *testing.T, files map[string]string) {
 	t.Setenv("APP_SHUTDOWN_TIMEOUT", "")
 	t.Setenv("APP_SERVER_HOST", "")
 	t.Setenv("APP_SERVER_PORT", "")
+	t.Setenv("APP_DATABASE_HOST", "")
+	t.Setenv("APP_DATABASE_PORT", "")
+	t.Setenv("APP_DATABASE_NAME", "")
+	t.Setenv("APP_DATABASE_USER", "")
+	t.Setenv("APP_DATABASE_PASSWORD", "")
 }
 
 func TestLoad_ShutdownTimeoutIsTopLevelKey(t *testing.T) {
-	inDir(t, map[string]string{"config.json": `{"shutdown_timeout": "3s"}`})
+	inDir(t, map[string]string{"config.json": `{"database": {"name": "app"}, "shutdown_timeout": "3s"}`})
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -38,7 +43,7 @@ func TestLoad_ShutdownTimeoutIsTopLevelKey(t *testing.T) {
 }
 
 func TestLoad_ShutdownTimeoutDefaultsTo10s(t *testing.T) {
-	inDir(t, map[string]string{"config.json": `{}`})
+	inDir(t, map[string]string{"config.json": `{"database": {"name": "app"}}`})
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -50,7 +55,7 @@ func TestLoad_ShutdownTimeoutDefaultsTo10s(t *testing.T) {
 }
 
 func TestLoad_EnvOverridesFileShutdownTimeout(t *testing.T) {
-	inDir(t, map[string]string{"config.json": `{"shutdown_timeout": "3s"}`})
+	inDir(t, map[string]string{"config.json": `{"database": {"name": "app"}, "shutdown_timeout": "3s"}`})
 	t.Setenv("APP_SHUTDOWN_TIMEOUT", "4s")
 
 	cfg, err := config.Load()
@@ -73,7 +78,7 @@ func TestLoad_OverlayShutdownTimeout(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			inDir(t, map[string]string{
-				"config.json":      `{"shutdown_timeout": "3s"}`,
+				"config.json":      `{"database": {"name": "app"}, "shutdown_timeout": "3s"}`,
 				"config.test.json": tc.overlay,
 			})
 			t.Setenv("APP_ENV", "test")
@@ -122,6 +127,33 @@ func TestLoad_CommittedFilesServeLoopback(t *testing.T) {
 				t.Errorf("Server.Addr() = %s, want 127.0.0.1:8085", got)
 			}
 		})
+	}
+}
+
+func TestLoad_CommittedFilesNameTheDevelopmentDatabase(t *testing.T) {
+	files := map[string]string{}
+	for name, committed := range map[string]string{
+		"config.json":  "config.json",
+		"secrets.json": "secrets.example.json",
+	} {
+		body, err := os.ReadFile(filepath.Join("..", "..", "..", committed))
+		if err != nil {
+			t.Fatalf("read the committed %s: %v", committed, err)
+		}
+		files[name] = string(body)
+	}
+	if strings.Contains(files["config.json"], "password") {
+		t.Error("config.json holds a password; it belongs in secrets.json")
+	}
+	inDir(t, files)
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	db := cfg.Database
+	if db.Host != "127.0.0.1" || *db.Port != 5444 || db.Name != "app" || db.User != "app" || db.Password != "app" {
+		t.Errorf("Database = %+v, want app:app@127.0.0.1:5444/app", db)
 	}
 }
 

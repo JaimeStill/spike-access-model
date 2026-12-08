@@ -7,8 +7,12 @@ import (
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
+	"github.com/standards-lab/go-database"
+	"github.com/standards-lab/go-database/admin"
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/domain/unit"
 	"github.com/JaimeStill/spike-access-model/internal/config"
 )
 
@@ -27,15 +31,21 @@ type App struct {
 // for the field, its words lowercased and spaced, so LifecycleConfig holds
 // "lifecycle config", the name the lifecycle labels its errors with; the
 // field names the node, and no comment repeats it. Reactors is the group
-// each reactor joins with graph.In; a reactor is reached by no Use, so the
-// group is one of [App.Roots], and the server orders itself after it so it
-// stays the top layer.
+// each reactor joins with graph.In. No Use reaches the schema or a reactor,
+// so Schema and Reactors are among [App.Roots], and the server orders itself
+// after both so it stays the top layer.
 type Nodes struct {
 	Config *graph.Node[*config.Config]
 	Writer *graph.Node[io.Writer]
 
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
+	Database        *graph.Node[*database.DB]
+	SQL             *graph.Node[*data.Database]
+
+	Unit *graph.Node[*unit.Service]
+
+	Schema *graph.Node[*admin.Service]
 
 	Reactors *graph.Group
 
@@ -56,6 +66,7 @@ func New(cfg *config.Config, w io.Writer) *App {
 	a.nodes.Writer = a.graph.Value("writer", w)
 	defineInfrastructure(a.graph, &a.nodes)
 	defineDomain(a.graph, &a.nodes)
+	defineAdmin(a.graph, &a.nodes)
 	defineReactors(a.graph, &a.nodes)
 	defineServer(a.graph, &a.nodes)
 	return a
@@ -72,14 +83,14 @@ func (a *App) Graph() *graph.Graph { return a.graph }
 func (a *App) Nodes() Nodes { return a.nodes }
 
 // Roots returns the service's root set, the nodes a Build of the whole
-// service starts from: the server, which reaches the router, the
-// readiness, the logger, the writer node, and the config node through its
-// Uses and theirs, and the reactors group, whose members no Use reaches.
+// service starts from: the server, which reaches the domain nodes and all
+// they run on through the router's Uses, and the schema and the reactors
+// group, which no Use reaches.
 // [App.Run] builds this set plus the lifecycle config node the Coordinator
 // is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Reactors}
+	return []graph.Ref{n.Server, n.Schema, n.Reactors}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,
