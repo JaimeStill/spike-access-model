@@ -13,10 +13,10 @@ jq = "1.8.2"
 
 [env]
 APP_ENV = "local"
-GO_MODULES = "."
+GO_MODULES = ". tools/warden"
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module in GO_MODULES, vetting, fixing, and linting the integration suite without running it, then sqlint the SQL files, then run lint-context and lint-references; needs no PostgreSQL and writes nothing"
+description = "Build, vet, format, fix, tidy, test, and lint every module in GO_MODULES, vetting, fixing, and linting the integration suites without running them, then sqlint the SQL files, then run lint-context and lint-references; needs no PostgreSQL or running service and writes nothing"
 run = ["scripts/check/go.sh", "scripts/check/sqlint.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]

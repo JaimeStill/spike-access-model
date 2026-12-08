@@ -1,0 +1,429 @@
+package app_test
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/standards-lab/go-core/process"
+)
+
+const (
+	callerID = "0198c5a0-0000-7000-8000-000000000001"
+	unitID   = "0198c5a0-0000-7000-8000-000000000002"
+	otherID  = "0198c5a0-0000-7000-8000-000000000003"
+)
+
+const identity = `{"id":"` + otherID + `","version":2}`
+
+type service struct {
+	url      string
+	requests []request
+}
+
+type request struct {
+	method, path, contentType, body string
+	callers, ifMatch                []string
+	query                           url.Values
+}
+
+func serve(t *testing.T, status int, contentType, reply string) *service {
+	t.Helper()
+	s := &service{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		s.requests = append(s.requests, request{
+			method:      r.Method,
+			path:        r.URL.Path,
+			contentType: r.Header.Get("Content-Type"),
+			body:        string(body),
+			callers:     r.Header.Values("Dev-Subject"),
+			ifMatch:     r.Header.Values("If-Match"),
+			query:       r.URL.Query(),
+		})
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+func (s *service) only(t *testing.T) request {
+	t.Helper()
+	if len(s.requests) != 1 {
+		t.Fatalf("the service received %d requests, want 1: %+v", len(s.requests), s.requests)
+	}
+	return s.requests[0]
+}
+
+type result struct {
+	code           int
+	stdout, stderr string
+	built          []string
+}
+
+func run(t *testing.T, args ...string) result {
+	t.Helper()
+	a, stdout, stderr, built := newApp(t)
+	code := a.Run(t.Context(), args)
+	return result{code: code, stdout: stdout.String(), stderr: stderr.String(), built: built.Log()}
+}
+
+func runAs(t *testing.T, s *service, args ...string) result {
+	t.Helper()
+	t.Setenv("WARDEN_BASE", s.url)
+	t.Setenv("WARDEN_AS", callerID)
+	return run(t, args...)
+}
+
+func TestAPI_OneCommandPerRoute(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args         []string
+		status       int
+		reply        string
+		method, path string
+		body         string
+		ifMatch      []string
+		stdout       string
+	}{
+		"unit list": {
+			args: []string{"unit", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/units", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"unit get": {
+			args: []string{"unit", "get", unitID}, status: 200, reply: `{"name":"R&D"}`,
+			method: "GET", path: "/api/units/" + unitID, stdout: "{\n  \"name\": \"R&D\"\n}\n",
+		},
+		"unit create at the root": {
+			args: []string{"unit", "create", "--name", "Acme"}, status: 201, reply: identity,
+			method: "POST", path: "/api/units", body: `{"parent_id":null,"name":"Acme"}`,
+			stdout: "created unit " + otherID + " at version 2\n",
+		},
+		"unit create under a parent": {
+			args: []string{"unit", "create", "--name", "Acme", "--parent", unitID}, status: 201, reply: identity,
+			method: "POST", path: "/api/units", body: `{"parent_id":"` + unitID + `","name":"Acme"}`,
+			stdout: "created unit " + otherID + " at version 2\n",
+		},
+		"document list": {
+			args: []string{"document", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/documents", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"document get": {
+			args: []string{"document", "get", strings.ToUpper(otherID)}, status: 200, reply: `{"title":"Plan"}`,
+			method: "GET", path: "/api/documents/" + otherID, stdout: "{\n  \"title\": \"Plan\"\n}\n",
+		},
+		"document create": {
+			args: []string{"document", "create", "--unit", unitID, "--title", "Plan"}, status: 201, reply: identity,
+			method: "POST", path: "/api/documents", body: `{"unit_id":"` + unitID + `","title":"Plan"}`,
+			stdout: "created document " + otherID + " at version 2\n",
+		},
+		"document rename": {
+			args: []string{"document", "rename", otherID, "--version", "1", "--title", "Final"}, status: 200, reply: identity,
+			method: "PUT", path: "/api/documents/" + otherID, body: `{"title":"Final"}`, ifMatch: []string{`"1"`},
+			stdout: "renamed document " + otherID + ", now at version 2\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := serve(t, tc.status, "application/json", tc.reply)
+
+			r := runAs(t, s, tc.args...)
+
+			if r.code != process.ExitOK || r.stdout != tc.stdout || r.stderr != "" {
+				t.Errorf("result = %+v, want code 0 and stdout %q", r, tc.stdout)
+			}
+			got := s.only(t)
+			if got.method != tc.method || got.path != tc.path || got.body != tc.body || len(got.query) != 0 {
+				t.Errorf("request = %+v, want %s %s with body %s", got, tc.method, tc.path, tc.body)
+			}
+			if !slices.Equal(got.ifMatch, tc.ifMatch) {
+				t.Errorf("If-Match = %q, want %q", got.ifMatch, tc.ifMatch)
+			}
+			if !slices.Equal(got.callers, []string{callerID}) {
+				t.Errorf("Dev-Subject = %q, want %q", got.callers, callerID)
+			}
+			if tc.body != "" && got.contentType != "application/json" {
+				t.Errorf("Content-Type = %q, want application/json", got.contentType)
+			}
+		})
+	}
+}
+
+func TestAPI_ListsSendTheReadFlags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"by number":        {[]string{"--page", "3", "--size", "2"}, "page=3&size=2"},
+		"by cursor":        {[]string{"--cursor", "a+b/c=", "--size", "2"}, "cursor=a%2Bb%2Fc%3D&size=2"},
+		"a sort":           {[]string{"--sort", "-created_at,version"}, "sort=-created_at,version"},
+		"a filter":         {[]string{"--filter", "version=1"}, "version=1"},
+		"an operator":      {[]string{"--filter", "name[like]=%a=b%"}, "name[like]=%25a%3Db%25"},
+		"a valueless one":  {[]string{"--filter", "parent_id[null]"}, "parent_id[null]="},
+		"repeated filters": {[]string{"--filter", "version=1", "--filter", "version=2"}, "version=1&version=2"},
+	} {
+		for _, domain := range []string{"unit", "document"} {
+			t.Run(domain+" "+name, func(t *testing.T) {
+				expectQuery(t, append([]string{domain, "list"}, tc.args...), tc.want)
+			})
+		}
+	}
+	t.Run("one unit's documents", func(t *testing.T) {
+		expectQuery(t, []string{"document", "list", "--unit", unitID, "--page", "2"}, "page=2&unit_id="+unitID)
+	})
+	t.Run("two units' documents", func(t *testing.T) {
+		expectQuery(t, []string{"document", "list", "--unit", unitID, "--unit", otherID}, "unit_id="+unitID+"&unit_id="+otherID)
+	})
+}
+
+func expectQuery(t *testing.T, args []string, want string) {
+	t.Helper()
+	s := serve(t, http.StatusOK, "application/json", `{}`)
+	if r := runAs(t, s, args...); r.code != process.ExitOK {
+		t.Fatalf("result = %+v, want code 0", r)
+	}
+	wanted, err := url.ParseQuery(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.only(t).query; got.Encode() != wanted.Encode() {
+		t.Errorf("query = %v, want %v", got, wanted)
+	}
+}
+
+func TestAPI_ListsShowTheTotalAndTheNextPage(t *testing.T) {
+	s := serve(t, http.StatusOK, "application/json", `{"items":[{"version":9007199254740993}],"page":1,"size":1,"total":7,"more":true,"next":"token"}`+"\n")
+	want := `{
+  "items": [
+    {
+      "version": 9007199254740993
+    }
+  ],
+  "page": 1,
+  "size": 1,
+  "total": 7,
+  "more": true,
+  "next": "token"
+}
+`
+	for _, domain := range []string{"unit", "document"} {
+		if r := runAs(t, s, domain, "list"); r.code != process.ExitOK || r.stdout != want {
+			t.Errorf("%s list = %+v, want stdout %s", domain, r, want)
+		}
+	}
+}
+
+func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
+	long := strings.Repeat("a", 201)
+	for _, tc := range []struct {
+		want string
+		args []string
+	}{
+		{`<id>: "nope" is not a UUID`, []string{"unit", "get", "nope"}},
+		{`<id>: "nope" is not a UUID`, []string{"document", "get", "nope"}},
+		{`<id>: "nope" is not a UUID`, []string{"document", "rename", "nope", "--version", "1", "--title", "Plan"}},
+		{"required flag", []string{"unit", "create"}},
+		{"--name must not be blank", []string{"unit", "create", "--name", " "}},
+		{"--name must be at most 200 characters", []string{"unit", "create", "--name", long}},
+		{"--name must hold no control character", []string{"unit", "create", "--name", "a\tb"}},
+		{"--name must be UTF-8", []string{"unit", "create", "--name", "a\xff"}},
+		{`--parent: "" is not a UUID`, []string{"unit", "create", "--name", "Acme", "--parent", ""}},
+		{"--unit", []string{"document", "create", "--title", "Plan"}},
+		{`--unit: "nope" is not a UUID`, []string{"document", "create", "--unit", "nope", "--title", "Plan"}},
+		{"--title must not be blank", []string{"document", "create", "--unit", unitID, "--title", ""}},
+		{"--version", []string{"document", "rename", otherID, "--title", "Plan"}},
+		{"--title must be at most 200 characters", []string{"document", "rename", otherID, "--version", "1", "--title", long}},
+		{`--unit: "nope" is not a UUID`, []string{"document", "list", "--unit", "nope"}},
+		{"--page, --cursor cannot be used together", []string{"unit", "list", "--page", "1", "--cursor", "token"}},
+		{"--page must be at least 1", []string{"unit", "list", "--page", "0"}},
+		{"--size must be at least 1", []string{"unit", "list", "--size", "0"}},
+		{"--cursor must not be empty", []string{"unit", "list", "--cursor", ""}},
+		{`--sort "name,-" has an empty field`, []string{"unit", "list", "--sort", "name,-"}},
+		{`--filter "name" must be`, []string{"unit", "list", "--filter", "name"}},
+		{`--filter "=a" must be`, []string{"unit", "list", "--filter", "=a"}},
+		{`--filter "page=2" names no field; use --page`, []string{"unit", "list", "--filter", "page=2"}},
+	} {
+		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
+			s := serve(t, http.StatusOK, "application/json", `{}`)
+			r := runAs(t, s, tc.args...)
+			if r.code != process.ExitUsage || !strings.Contains(r.stderr, tc.want) || r.stdout != "" {
+				t.Errorf("result = %+v, want a usage error with %q", r, tc.want)
+			}
+			if len(r.built) != 0 || len(s.requests) != 0 {
+				t.Errorf("built %q and sent %+v, want nothing", r.built, s.requests)
+			}
+		})
+	}
+}
+
+func TestAPI_TheLongestNameIsCountedInCharacters(t *testing.T) {
+	s := serve(t, http.StatusCreated, "application/json", identity)
+	if r := runAs(t, s, "unit", "create", "--name", strings.Repeat("\U0001F4C4", 200)); r.code != process.ExitOK {
+		t.Errorf("result = %+v, want code 0", r)
+	}
+}
+
+func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  string
+		args []string
+		code int
+		want string
+	}{
+		"none":                         {"", nil, process.ExitFailure, "--as or WARDEN_AS: the service needs a caller"},
+		"a malformed variable":         {"nope", nil, process.ExitFailure, `--as or WARDEN_AS: "nope" is not a UUID`},
+		"a malformed flag":             {"", []string{"--as", "nope"}, process.ExitUsage, `--as: "nope" is not a UUID`},
+		"a malformed flag, a good one": {callerID, []string{"--as", "nope"}, process.ExitUsage, `--as: "nope" is not a UUID`},
+		"an empty flag, a good one":    {callerID, []string{"--as", ""}, process.ExitUsage, "--as: the service needs a caller"},
+	} {
+		for _, command := range [][]string{
+			{"unit", "list"},
+			{"unit", "get", unitID},
+			{"unit", "create", "--name", "Acme"},
+			{"document", "list"},
+			{"document", "get", otherID},
+			{"document", "create", "--unit", unitID, "--title", "Plan"},
+			{"document", "rename", otherID, "--version", "1", "--title", "Plan"},
+		} {
+			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
+				s := serve(t, http.StatusOK, "application/json", identity)
+				t.Setenv("WARDEN_BASE", s.url)
+				t.Setenv("WARDEN_AS", tc.env)
+				r := run(t, append(command, tc.args...)...)
+				if r.code != tc.code || !strings.Contains(r.stderr, tc.want) || r.stdout != "" {
+					t.Errorf("result = %+v, want code %d and %q", r, tc.code, tc.want)
+				}
+				if len(s.requests) != 0 {
+					t.Errorf("sent %+v, want nothing", s.requests)
+				}
+			})
+		}
+	}
+}
+
+func TestAPI_RootFlagsOverrideTheEnvironment(t *testing.T) {
+	s := serve(t, http.StatusOK, "application/json", `{}`)
+	t.Setenv("WARDEN_BASE", "nope")
+	t.Setenv("WARDEN_AS", "nope")
+	a, _, stderr, _ := newApp(t)
+
+	if code := a.Run(t.Context(), []string{"--base", s.url + "/", "unit", "list", "--as", strings.ToUpper(otherID)}); code != process.ExitOK {
+		t.Fatalf("code = %d, want 0; stderr = %q", code, stderr)
+	}
+	if got := s.only(t); got.path != "/api/units" || !slices.Equal(got.callers, []string{otherID}) {
+		t.Errorf("request = %+v, want /api/units as %s", got, otherID)
+	}
+
+	if code := a.Run(t.Context(), []string{"unit", "list"}); code != process.ExitFailure || len(s.requests) != 1 {
+		t.Errorf("the next run = code %d after %d requests, want the flags forgotten", code, len(s.requests))
+	}
+}
+
+func TestAPI_TheAddressDefaultsToTheServices(t *testing.T) {
+	t.Setenv("WARDEN_BASE", "")
+	a, _, _, _ := newApp(t)
+	sys, err := a.Graph().Build(a.Nodes().Base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sys.Get(a.Nodes().Base).String(); got != "http://127.0.0.1:8085" {
+		t.Errorf("base = %q, want the service's default address", got)
+	}
+}
+
+func TestAPI_AMalformedAddressFails(t *testing.T) {
+	t.Setenv("WARDEN_AS", callerID)
+	for _, base := range []string{"127.0.0.1:8085", "localhost:8085", "ftp://127.0.0.1", "http://", "http://:8085", "http://127.0.0.1/?a=b"} {
+		t.Run(base, func(t *testing.T) {
+			t.Setenv("WARDEN_BASE", base)
+			if r := run(t, "unit", "list"); r.code != process.ExitFailure || !strings.Contains(r.stderr, "--base or WARDEN_BASE: ") {
+				t.Errorf("from the environment = %+v, want a failure naming the setting", r)
+			}
+			if r := run(t, "unit", "list", "--base", base); r.code != process.ExitUsage || !strings.Contains(r.stderr, "--base: ") {
+				t.Errorf("from the flag = %+v, want a usage error", r)
+			}
+		})
+	}
+}
+
+func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args   []string
+		status int
+		reply  string
+		want   string
+	}{
+		"a stale rename": {
+			[]string{"document", "rename", otherID, "--version", "1", "--title", "Plan"}, http.StatusPreconditionFailed,
+			`{"title":"Precondition Failed","status":412,"detail":"the If-Match version is not the current version"}`,
+			"warden document rename: 412 Precondition Failed: the If-Match version is not the current version\n",
+		},
+		"a taken name": {
+			[]string{"unit", "create", "--name", "Acme"}, http.StatusConflict,
+			`{"status":409,"detail":"a unit with that name already exists under the same parent"}`,
+			"warden unit create: 409 Conflict: a unit with that name already exists under the same parent\n",
+		},
+		"a filter": {
+			[]string{"document", "list", "--filter", "name=a"}, http.StatusBadRequest,
+			`{"status":400,"detail":"unknown field"}`,
+			"warden document list: 400 Bad Request: unknown field\n",
+		},
+		"no detail": {
+			[]string{"unit", "get", unitID}, http.StatusNotFound,
+			`{"title":"Not Found","status":404}`,
+			"warden unit get: 404 Not Found\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := serve(t, tc.status, "application/problem+json", tc.reply)
+			r := runAs(t, s, tc.args...)
+			if r.code != process.ExitFailure || r.stderr != tc.want || r.stdout != "" {
+				t.Errorf("result = %+v, want code 1 and stderr %q", r, tc.want)
+			}
+			_ = s.only(t)
+		})
+	}
+}
+
+func TestAPI_AReplyTheServiceNeverSendsFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status      int
+		contentType string
+		reply       string
+		want        string
+	}{
+		"another server's error": {http.StatusBadGateway, "text/html", "<p>down</p>", `unexpected reply 502 Bad Gateway: "<p>down</p>"`},
+		"a malformed problem":    {http.StatusConflict, "application/problem+json", "{", `unexpected reply 409 Conflict: "{"`},
+		"a redirect":             {http.StatusFound, "text/plain", "moved", `unexpected reply 302 Found: "moved"`},
+		"another success":        {http.StatusAccepted, "application/json", identity, "unexpected reply 202 Accepted"},
+		"a page that isn't JSON": {http.StatusOK, "text/html", "<p>hello</p>", "read the reply"},
+	} {
+		for _, command := range [][]string{
+			{"unit", "list"},
+			{"document", "rename", otherID, "--version", "1", "--title", "Plan"},
+		} {
+			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
+				s := serve(t, tc.status, tc.contentType, tc.reply)
+				r := runAs(t, s, command...)
+				if r.code != process.ExitFailure || !strings.Contains(r.stderr, tc.want) || r.stdout != "" {
+					t.Errorf("result = %+v, want code 1 and %q", r, tc.want)
+				}
+				_ = s.only(t)
+			})
+		}
+	}
+}
+
+func TestAPI_AnUnreachableServiceFails(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	if r := runAs(t, &service{url: srv.URL}, "unit", "list"); r.code != process.ExitFailure || !strings.Contains(r.stderr, srv.URL+"/api/units") {
+		t.Errorf("result = %+v, want a failure naming the address", r)
+	}
+}
