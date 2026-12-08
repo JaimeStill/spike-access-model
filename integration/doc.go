@@ -15,11 +15,11 @@
 //   - [Run] runs the service once to its exit and returns its stdout,
 //     stderr, and exit code apart, for a case whose service exits on its
 //     own.
-//   - [Service] is one running process: [Service.Addr], [Service.URL], and
-//     [Service.Client] reach it, and the embedded processtest.Process
-//     stops it and reads its output and exit code.
+//   - [Service] is one running process: [Service.URL] and
+//     [Service.Client] reach it, and the embedded processtest.Process stops
+//     it and reads its output and exit code.
 //   - [Service.Warden] runs the CLI, tools/warden, once against it.
 //
-// The harness is untagged, so the unit tier type-checks it on every pull
-// request; the suite files carry the integration tag.
+// The harness is untagged, so the check's build compiles it; the suite files
+// carry the integration tag.
 package integration

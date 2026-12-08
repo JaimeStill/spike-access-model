@@ -51,7 +51,7 @@ type Options struct {
 // output, and its exit.
 type Service struct {
 	*processtest.Process
-	addr   string
+	url    string
 	client *webtest.Client
 }
 
@@ -68,7 +68,8 @@ func Start(t testing.TB, opts Options) *Service {
 func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
-	s := &Service{addr: addr, client: webtest.NewClient("http://" + addr)}
+	base := "http://" + addr
+	s := &Service{url: base, client: webtest.NewClient(base)}
 	s.Process = processtest.Launch(t, environment(t, opts, addr)...)
 	return s
 }
@@ -119,11 +120,8 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	return append(env, opts.Env...)
 }
 
-// Addr is the service's address, host:port.
-func (s *Service) Addr() string { return s.addr }
-
 // URL is the service's base URL.
-func (s *Service) URL() string { return "http://" + s.addr }
+func (s *Service) URL() string { return s.url }
 
 // Client returns the client bound to the service, one per process so its
 // connection is reused across calls.

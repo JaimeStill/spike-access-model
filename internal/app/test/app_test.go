@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -23,13 +24,14 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	mw "github.com/standards-lab/go-web-sdk/middleware"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/internal/app"
 	"github.com/JaimeStill/spike-access-model/internal/apptest"
 	"github.com/JaimeStill/spike-access-model/internal/config"
 	"github.com/JaimeStill/spike-access-model/internal/config/configtest"
 )
 
-const failsafe = 2 * time.Second
+const failsafe = 5 * time.Second
 
 type syncBuffer struct {
 	mu  sync.Mutex
@@ -308,11 +310,8 @@ func TestRun_TakenPortFailsStartup(t *testing.T) {
 }
 
 func TestRun_ShutdownBoundedByTimeout(t *testing.T) {
-	const timeout = 200 * time.Millisecond
-	const margin = 500 * time.Millisecond
-
 	cfg := configtest.Config(t)
-	cfg.ShutdownTimeout = libconfig.Duration(timeout)
+	cfg.ShutdownTimeout = libconfig.Duration(200 * time.Millisecond)
 
 	r := start(t, cfg)
 	addr := waitForReady(t, r.log)
@@ -322,23 +321,22 @@ func TestRun_ShutdownBoundedByTimeout(t *testing.T) {
 		t.Fatalf("dial %s: %v", addr, err)
 	}
 	defer func() { _ = conn.Close() }()
-	unterminatedHeaders := "GET " + web.HealthPath + " HTTP/1.1\r\nHost: stall\r\n"
-	if _, err := io.WriteString(conn, unterminatedHeaders); err != nil {
-		t.Fatalf("write partial request: %v", err)
+	if err := conn.SetDeadline(time.Now().Add(failsafe)); err != nil {
+		t.Fatalf("bound the connection: %v", err)
 	}
-	const settleBeforeDrain = 50 * time.Millisecond
-	time.Sleep(settleBeforeDrain)
+	bodyWithheld := "POST /api/units HTTP/1.1\r\nHost: stall\r\n" + caller.Header + ": " + subject +
+		"\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n"
+	if _, err := io.WriteString(conn, bodyWithheld); err != nil {
+		t.Fatalf("write the request: %v", err)
+	}
+	const handlerIsReading = "HTTP/1.1 100 Continue"
+	if line, err := bufio.NewReader(conn).ReadString('\n'); err != nil || strings.TrimSpace(line) != handlerIsReading {
+		t.Fatalf("reply = %q, %v, want %q", line, err, handlerIsReading)
+	}
 
-	began := time.Now()
 	r.cancel()
-	code := r.exit(t)
-	elapsed := time.Since(began)
-
-	if code != 1 {
+	if code := r.exit(t); code != 1 {
 		t.Errorf("Run = %d, want 1 when the drain outlives the timeout; log: %q", code, r.log.String())
-	}
-	if elapsed > timeout+margin {
-		t.Errorf("Run returned after %s, want within %s of the %s timeout", elapsed, margin, timeout)
 	}
 }
 

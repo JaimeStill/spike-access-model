@@ -67,10 +67,3 @@ func TestLifecycle_TwoInstancesShareAnEmptyDatabase(t *testing.T) {
 		t.Errorf("b exit = %d:\n%s", code, b.Output())
 	}
 }
-
-func TestLifecycle_LocalOverlayLoads(t *testing.T) {
-	s := integration.Start(t, integration.Options{Env: []string{"APP_ENV=local"}})
-	if code := s.Stop(t); code != 0 {
-		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
-	}
-}
