@@ -12,23 +12,31 @@
 //   - [Form], [Recursive] or [Closure]: how nested groups are followed,
 //     given to both [Patterns] and [New].
 //   - [Store], built by [New]: adds rows in the caller's transaction with
-//     [Store.AddSubject], [Store.AddResource], [Store.AddGrant], and
-//     [Store.AddMembership], removes a membership with
-//     [Store.RemoveMembership], and checks its statements against the live
-//     schema with [Store.Verify].
+//     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
+//     [Store.AddMembership], [Store.AddLabelSet], [Store.AddLabel],
+//     [Store.AddSubjectLabel], and [Store.AddResourceLabel], removes a
+//     membership with [Store.RemoveMembership], and checks its statements
+//     against the live schema with [Store.Verify].
 //   - [Subject], with its [Kind], [Human], [Machine], or [Group]: who holds
 //     grants.
 //   - [Resource]: what a grant applies to.
 //   - [Grant]: one subject's role on one resource, or service-wide.
 //   - [Membership]: one subject's place in one group, which may itself be
 //     a group's.
+//   - [LabelSet], with its [Mode], [All] or [Any]: a named set of labels.
+//   - [Label]: one label in one set.
+//   - [SubjectLabel]: one subject's label.
+//   - [ResourceLabel]: one label on one resource.
 //   - [ErrSubjectExists] and [ErrResourceExists]: an ID already in use.
 //   - [ErrParentRefused]: a parent that can't contain the resource.
 //   - [ErrGroupRefused]: a membership in what isn't a group.
 //   - [ErrCycleRefused]: a membership that would make a group contain
 //     itself.
 //   - [ErrSubjectMissing], [ErrRoleMissing], and [ErrResourceMissing]: a
-//     grant or a membership that names what doesn't exist.
+//     grant, a membership, or a label that names what doesn't exist.
+//   - [ErrModeRefused]: a label set whose mode is neither all nor any.
+//   - [ErrLabelSetMissing] and [ErrLabelMissing]: a label, or a subject's
+//     or a resource's label, that names what doesn't exist.
 //
 // # The decision
 //
@@ -36,8 +44,13 @@
 // the grants of a group it is a member of, directly or through groups
 // nested in groups at any depth, has a role with that capability, and the
 // grant is service-wide, on the resource itself, or on the resource's
-// parent or any ancestor of that parent. A subject's kind plays no part,
-// and an ID with no subject holds nothing.
+// parent or any ancestor of that parent, and the subject passes every
+// label set present on the resource. A subject holds its own labels and
+// those of every group it is a member of at any depth. It passes an [All]
+// set when it holds every label the resource carries from the set, and an
+// [Any] set when it holds at least one of them. A resource with no labels
+// blocks no one, and a resource's labels block nothing beneath it. A
+// subject's kind plays no part, and an ID with no subject holds nothing.
 //
 // A statement applies the decision by including the scope pattern as a
 // subquery over its own ID column:

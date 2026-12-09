@@ -13,7 +13,8 @@ import (
 //go:embed statements/*.sql
 var statementFiles embed.FS
 
-// Store adds subjects, resources, and grants, and adds and removes
+// Store adds subjects, resources, grants, label sets, labels, and the
+// labels subjects hold and resources carry, and adds and removes
 // memberships, keeping the group closure current in either [Form]. It
 // checks no authority: the caller decides who may add what. It holds no
 // session; each method runs in the transaction it is given, so its rows
@@ -34,6 +35,10 @@ type Store struct {
 	unlinkNesting    query.Statement
 	relinkNesting    query.Statement
 	closesCycle      query.Rows[bool]
+	addLabelSet      query.Statement
+	addLabel         query.Statement
+	addSubjectLabel  query.Statement
+	addResourceLabel query.Statement
 }
 
 var cycleChecks = map[Form]string{Recursive: "closes_cycle", Closure: "closes_cycle_in_closure"}
@@ -61,6 +66,10 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		unlinkNesting:    stmts.Statement("unlink_nesting"),
 		relinkNesting:    stmts.Statement("relink_nesting"),
 		closesCycle:      stmts.Statement(cycleCheck).Scan(query.Scalar[bool]),
+		addLabelSet:      stmts.Statement("add_label_set"),
+		addLabel:         stmts.Statement("add_label"),
+		addSubjectLabel:  stmts.Statement("add_subject_label"),
+		addResourceLabel: stmts.Statement("add_resource_label"),
 	}
 }
 
@@ -180,6 +189,44 @@ func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership 
 	}
 	_, err = s.relinkNesting.Exec(ctx, tx, args)
 	return err
+}
+
+// AddLabelSet adds a label set; a set of the same name is left as it is,
+// with the mode it has, with no error. A mode other than [All] or [Any] is
+// [ErrModeRefused].
+func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) error {
+	_, err := s.addLabelSet.Exec(ctx, tx, query.Args{"name": set.Name, "mode": string(set.Mode)})
+	return classify(err)
+}
+
+// AddLabel adds a label to a set; a label of the same name is left as it
+// is, in the set it is in, with no error. A set that does not exist is
+// [ErrLabelSetMissing].
+func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error {
+	_, err := s.addLabel.Exec(ctx, tx, query.Args{"name": label.Name, "set_name": label.Set})
+	return classify(err)
+}
+
+// AddSubjectLabel gives a label to a person, a machine, or a group; a label
+// the subject already holds is left as it is, with no error. The subject,
+// and every member it holds for at any depth, holds the label from the next
+// statement that reads it. A subject that does not exist is
+// [ErrSubjectMissing], and a label that does not exist is
+// [ErrLabelMissing].
+func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label SubjectLabel) error {
+	_, err := s.addSubjectLabel.Exec(ctx, tx, query.Args{"subject_id": label.SubjectID.String(), "label": label.Label})
+	return classify(err)
+}
+
+// AddResourceLabel puts a label on a resource; a label the resource already
+// carries is left as it is, with no error. From the next statement that
+// reads it, the scope pattern selects the resource only for a subject that
+// passes the label's set, and selects what lies beneath the resource as
+// before. A resource that does not exist is [ErrResourceMissing], and a
+// label that does not exist is [ErrLabelMissing].
+func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label ResourceLabel) error {
+	_, err := s.addResourceLabel.Exec(ctx, tx, query.Args{"resource_id": label.ResourceID.String(), "label": label.Label})
+	return classify(err)
 }
 
 func (s *Store) lock(ctx context.Context, tx *sqlate.Tx, membership Membership) (bool, error) {

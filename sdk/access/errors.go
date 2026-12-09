@@ -35,6 +35,17 @@ var (
 
 	// ErrResourceMissing reports a grant on a resource that does not exist.
 	ErrResourceMissing = errors.New("the resource does not exist")
+
+	// ErrModeRefused reports a label set whose mode is neither [All] nor
+	// [Any].
+	ErrModeRefused = errors.New("the label set's mode is neither all nor any")
+
+	// ErrLabelSetMissing reports a label in a set that does not exist.
+	ErrLabelSetMissing = errors.New("the label set does not exist")
+
+	// ErrLabelMissing reports a label, given to a subject or put on a
+	// resource, that does not exist.
+	ErrLabelMissing = errors.New("the label does not exist")
 )
 
 var refusals = map[string]error{
@@ -49,6 +60,12 @@ var refusals = map[string]error{
 	"access_fk_grant_resource":           ErrResourceMissing,
 	"access_fk_membership_group":         ErrGroupRefused,
 	"access_fk_membership_member":        ErrSubjectMissing,
+	"access_cc_label_set_mode":           ErrModeRefused,
+	"access_fk_label_set":                ErrLabelSetMissing,
+	"access_fk_subject_label_subject":    ErrSubjectMissing,
+	"access_fk_subject_label_label":      ErrLabelMissing,
+	"access_fk_resource_label_resource":  ErrResourceMissing,
+	"access_fk_resource_label_label":     ErrLabelMissing,
 }
 
 func classify(err error) error {
