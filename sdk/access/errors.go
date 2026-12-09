@@ -28,6 +28,10 @@ var (
 	// or is not a group.
 	ErrGroupRefused = errors.New("the group does not exist or is not a group")
 
+	// ErrCycleRefused reports a membership that would make a group contain
+	// itself, directly or through other groups.
+	ErrCycleRefused = errors.New("the membership would make a group contain itself")
+
 	// ErrResourceMissing reports a grant on a resource that does not exist.
 	ErrResourceMissing = errors.New("the resource does not exist")
 )

@@ -25,6 +25,8 @@ type Store struct {
 	addGrant     query.Statement
 	addMember    query.Statement
 	removeMember query.Statement
+	lockNesting  query.Statement
+	closesCycle  query.Rows[bool]
 }
 
 // New compiles the package's statements for dialect. It performs no I/O.
@@ -38,6 +40,8 @@ func New(dialect sqlate.Dialect) *Store {
 		addGrant:     stmts.Statement("add_grant"),
 		addMember:    stmts.Statement("add_membership"),
 		removeMember: stmts.Statement("remove_membership"),
+		lockNesting:  stmts.Statement("lock_nesting"),
+		closesCycle:  stmts.Statement("closes_cycle").Scan(query.Scalar[bool]),
 	}
 }
 
@@ -86,22 +90,52 @@ func (s *Store) AddGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error 
 	return classify(err)
 }
 
-// AddMembership makes a subject a member of a group; a membership that
-// already exists is left as it is, with no error. A group that does not
-// exist or is not a [Group] is [ErrGroupRefused], and a member that does not
-// exist is [ErrSubjectMissing]. The member holds the group's grants from the
-// next statement that reads them.
+// AddMembership makes a subject, a person, a machine, or another group, a
+// member of a group; a membership that already exists is left as it is,
+// with no error. A group that does not exist or is not a [Group] is
+// [ErrGroupRefused], a member that does not exist is [ErrSubjectMissing],
+// and a membership that would make a group contain itself, directly or
+// through other groups, is [ErrCycleRefused]; a refusal writes nothing. The
+// member, and every member it holds for at any depth, holds the group's
+// grants from the next statement that reads them.
+//
+// A change whose member is a group waits for every other such change in
+// flight, so two concurrent changes can't together form a cycle; one whose
+// member is a person or a machine waits for none. It relies on the
+// transaction's isolation level being READ COMMITTED, PostgreSQL's default,
+// so that the cycle check reads what the change before it committed.
 func (s *Store) AddMembership(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
-	_, err := s.addMember.Exec(ctx, tx, membershipArgs(membership))
+	if err := s.lock(ctx, tx, membership); err != nil {
+		return err
+	}
+	cycle, err := s.closesCycle.One(ctx, tx, membershipArgs(membership))
+	if err != nil {
+		return err
+	}
+	if cycle {
+		return ErrCycleRefused
+	}
+	_, err = s.addMember.Exec(ctx, tx, membershipArgs(membership))
 	return classify(err)
 }
 
 // RemoveMembership removes a subject from a group; a membership that does
-// not exist changes nothing, with no error. The member stops holding the
-// group's grants from the next statement that reads them.
+// not exist changes nothing, with no error. The member, and every member it
+// holds for at any depth, stops holding the group's grants from the next
+// statement that reads them. A change whose member is a group waits for
+// every other such change in flight, as [Store.AddMembership] does, and
+// relies on READ COMMITTED as it does.
 func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
+	if err := s.lock(ctx, tx, membership); err != nil {
+		return err
+	}
 	_, err := s.removeMember.Exec(ctx, tx, membershipArgs(membership))
 	return classify(err)
+}
+
+func (s *Store) lock(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
+	_, err := s.lockNesting.Exec(ctx, tx, query.Args{"member_id": membership.MemberID.String()})
+	return err
 }
 
 func membershipArgs(m Membership) query.Args {
