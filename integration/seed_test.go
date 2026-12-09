@@ -54,7 +54,10 @@ func texts(t *testing.T, db *pgtest.Database, query string) []string {
 func stored(t *testing.T, db *pgtest.Database, columns string) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
-	for _, table := range []string{"unit", "document", "access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant"} {
+	for _, table := range []string{
+		"unit", "document", "access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant",
+		"access_label_set", "access_label", "access_subject_label", "access_resource_label",
+	} {
 		if rows := texts(t, db, "SELECT ("+columns+")::text FROM "+table+" r ORDER BY 1"); len(rows) > 0 {
 			out[table] = rows
 		}
@@ -116,6 +119,14 @@ func TestSeed_AStartRestoresWhatIsMissing(t *testing.T) {
 		"a membership":         {"DELETE FROM access_membership WHERE member_id = '" + frank + "'"},
 		"a group's grant":      {"DELETE FROM access_grant WHERE subject_id = '" + onCall + "'"},
 		"a document alone":     {"DELETE FROM document WHERE id = '" + budget + "'"},
+		"a held label":         {"DELETE FROM access_subject_label WHERE subject_id = '" + hana + "'"},
+		"a resource's label":   {"DELETE FROM access_resource_label WHERE resource_id = '" + runbook + "'"},
+		"a label set with its labels": {
+			"DELETE FROM access_subject_label",
+			"DELETE FROM access_resource_label",
+			"DELETE FROM access_label WHERE set_name = 'region'",
+			"DELETE FROM access_label_set WHERE name = 'region'",
+		},
 		"a unit with all it holds": {
 			"DELETE FROM access_grant WHERE resource_id = '" + storage + "'",
 			"DELETE FROM document WHERE id = '" + backupPlan + "'",

@@ -156,7 +156,7 @@ func answers(t *testing.T, s *integration.Service, callers []string) map[string]
 }
 
 func TestGroups_OneDatabaseAnswersAlikeUnderEitherForm(t *testing.T) {
-	callers := []string{alice, bob, carol, dave, erin, reporter, staff, engineeringStaff, financeStaff, onCall, frank, grace, backupAgent, unknownID}
+	callers := []string{alice, bob, carol, dave, erin, reporter, staff, engineeringStaff, financeStaff, onCall, frank, grace, backupAgent, hana, unknownID}
 	db := integration.Database(t)
 	seen := map[access.Form]map[string]exchange{}
 	for _, form := range forms {

@@ -57,18 +57,22 @@ func (tx *SeedTx) AddResource(ctx context.Context, resource access.Resource) err
 
 // Seeder applies the named states, each a file under seeds/, and is the
 // admin service's Seeder. A state holds subjects, groups among them,
-// memberships, and grants, which the Seeder adds through sdk/access, so the
-// group closure is kept, and each domain's rows, which the domain's [Seed]
-// adds.
+// memberships, grants, label sets, labels, and the labels subjects hold and
+// resources carry, which the Seeder adds through sdk/access, so the group
+// closure is kept, and each domain's rows, which the domain's [Seed] adds.
 type Seeder struct {
-	db            *Database
-	access        *access.Store
-	seeds         []Seed
-	lock          query.Statement
-	hasSubject    query.Rows[int64]
-	hasResource   query.Rows[int64]
-	hasMembership query.Rows[int64]
-	hasGrant      query.Rows[int64]
+	db               *Database
+	access           *access.Store
+	seeds            []Seed
+	lock             query.Statement
+	hasSubject       query.Rows[int64]
+	hasResource      query.Rows[int64]
+	hasMembership    query.Rows[int64]
+	hasGrant         query.Rows[int64]
+	hasLabelSet      query.Rows[int64]
+	hasLabel         query.Rows[int64]
+	hasSubjectLabel  query.Rows[int64]
+	hasResourceLabel query.Rows[int64]
 }
 
 // NewSeeder builds the Seeder over the domains' seeds, in the order their
@@ -78,14 +82,18 @@ func NewSeeder(db *Database, store *access.Store, seeds ...Seed) *Seeder {
 	stmts := db.Catalog.MustCompile(seedStatements, "statements", db.Dialect())
 	db.Register("seed", stmts)
 	return &Seeder{
-		db:            db,
-		access:        store,
-		seeds:         seeds,
-		lock:          stmts.Statement("lock"),
-		hasSubject:    stmts.Statement("has_subject").Scan(query.Scalar[int64]),
-		hasResource:   stmts.Statement("has_resource").Scan(query.Scalar[int64]),
-		hasMembership: stmts.Statement("has_membership").Scan(query.Scalar[int64]),
-		hasGrant:      stmts.Statement("has_grant").Scan(query.Scalar[int64]),
+		db:               db,
+		access:           store,
+		seeds:            seeds,
+		lock:             stmts.Statement("lock"),
+		hasSubject:       stmts.Statement("has_subject").Scan(query.Scalar[int64]),
+		hasResource:      stmts.Statement("has_resource").Scan(query.Scalar[int64]),
+		hasMembership:    stmts.Statement("has_membership").Scan(query.Scalar[int64]),
+		hasGrant:         stmts.Statement("has_grant").Scan(query.Scalar[int64]),
+		hasLabelSet:      stmts.Statement("has_label_set").Scan(query.Scalar[int64]),
+		hasLabel:         stmts.Statement("has_label").Scan(query.Scalar[int64]),
+		hasSubjectLabel:  stmts.Statement("has_subject_label").Scan(query.Scalar[int64]),
+		hasResourceLabel: stmts.Statement("has_resource_label").Scan(query.Scalar[int64]),
 	}
 }
 
@@ -107,7 +115,8 @@ func (s *Seeder) States() []string {
 }
 
 // Seed applies the named state in one transaction, which a failure rolls
-// back: the subjects, the memberships, each domain's rows, then the grants.
+// back: the subjects, the memberships, each domain's rows, the label sets,
+// the labels, the labels subjects hold and resources carry, then the grants.
 // It adds what is missing, leaves every existing row as it is, and returns
 // how many rows it added under each key. Instances that seed at once take turns. A name with
 // no file is admin.ErrUnknownState, and a key nothing reads is an error;
@@ -138,7 +147,11 @@ func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
 }
 
 func (s *Seeder) parts() []Seed {
-	return slices.Concat([]Seed{subjects{}, memberships{}}, s.seeds, []Seed{grants{}})
+	return slices.Concat(
+		[]Seed{subjects{}, memberships{}},
+		s.seeds,
+		[]Seed{labelSets{}, labels{}, subjectLabels{}, resourceLabels{}, grants{}},
+	)
 }
 
 func (s *Seeder) read(name string) (map[string]json.RawMessage, error) {
@@ -249,6 +262,108 @@ func (grants) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, 
 		})
 		if err != nil {
 			return 0, fmt.Errorf("%s to %s: %w", r.Role, r.SubjectID, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+type labelSets struct{}
+
+func (labelSets) Key() string { return "label_sets" }
+
+func (labelSets) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		Name string      `json:"name"`
+		Mode access.Mode `json:"mode"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		n, err := addMissing(ctx, tx.Tx, s.hasLabelSet, query.Args{"name": r.Name}, func() error {
+			return s.access.AddLabelSet(ctx, tx.Tx, access.LabelSet{Name: r.Name, Mode: r.Mode})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+type labels struct{}
+
+func (labels) Key() string { return "labels" }
+
+func (labels) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		Name string `json:"name"`
+		Set  string `json:"set"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		n, err := addMissing(ctx, tx.Tx, s.hasLabel, query.Args{"name": r.Name}, func() error {
+			return s.access.AddLabel(ctx, tx.Tx, access.Label{Name: r.Name, Set: r.Set})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s in %s: %w", r.Name, r.Set, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+type subjectLabels struct{}
+
+func (subjectLabels) Key() string { return "subject_labels" }
+
+func (subjectLabels) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		SubjectID uuid.UUID `json:"subject_id"`
+		Label     string    `json:"label"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		args := query.Args{"subject_id": r.SubjectID.String(), "label": r.Label}
+		n, err := addMissing(ctx, tx.Tx, s.hasSubjectLabel, args, func() error {
+			return s.access.AddSubjectLabel(ctx, tx.Tx, access.SubjectLabel{SubjectID: r.SubjectID, Label: r.Label})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s to %s: %w", r.Label, r.SubjectID, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+type resourceLabels struct{}
+
+func (resourceLabels) Key() string { return "resource_labels" }
+
+func (resourceLabels) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		ResourceID uuid.UUID `json:"resource_id"`
+		Label      string    `json:"label"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		args := query.Args{"resource_id": r.ResourceID.String(), "label": r.Label}
+		n, err := addMissing(ctx, tx.Tx, s.hasResourceLabel, args, func() error {
+			return s.access.AddResourceLabel(ctx, tx.Tx, access.ResourceLabel{ResourceID: r.ResourceID, Label: r.Label})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s on %s: %w", r.Label, r.ResourceID, err)
 		}
 		added += n
 	}
