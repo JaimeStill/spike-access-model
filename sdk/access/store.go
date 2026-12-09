@@ -17,8 +17,9 @@ var statementFiles embed.FS
 // memberships, keeping the group closure current in either [Form]. It
 // checks no authority: the caller decides who may add what. It holds no
 // session; each method runs in the transaction it is given, so its rows
-// commit or roll back with the caller's own. A refusal aborts that
-// transaction.
+// commit or roll back with the caller's own. A refusal the database raises
+// aborts that transaction; [ErrCycleRefused], found before any write,
+// leaves it usable.
 type Store struct {
 	stmts           *query.Statements
 	addSubject      query.Statement

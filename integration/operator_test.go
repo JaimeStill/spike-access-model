@@ -13,9 +13,9 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-func startWithOperator(t *testing.T, db *pgtest.Database) *integration.Service {
+func startWithOperator(t *testing.T, db *pgtest.Database, env ...string) *integration.Service {
 	t.Helper()
-	s := integration.Start(t, integration.Options{Database: db})
+	s := integration.Start(t, integration.Options{Database: db, Env: env})
 	addOperator(t, db, uuid.MustParse(asCaller.Value))
 	return s
 }

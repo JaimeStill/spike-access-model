@@ -19,8 +19,8 @@ const (
 	untimed     = "to_jsonb(r) - 'created_at' - 'updated_at'"
 )
 
-func local(db *pgtest.Database) integration.Options {
-	return integration.Options{Database: db, Env: []string{"APP_ENV=local"}}
+func local(db *pgtest.Database, env ...string) integration.Options {
+	return integration.Options{Database: db, Env: append([]string{"APP_ENV=local"}, env...)}
 }
 
 func stop(t *testing.T, s *integration.Service) {
@@ -113,8 +113,11 @@ func TestSeed_AStartRestoresWhatIsMissing(t *testing.T) {
 		"a subject":            {"DELETE FROM access_subject WHERE id = '" + erin + "'"},
 		"a unit grant":         {"DELETE FROM access_grant WHERE subject_id = '" + alice + "'"},
 		"a service-wide grant": {"DELETE FROM access_grant WHERE subject_id = '" + carol + "'"},
+		"a membership":         {"DELETE FROM access_membership WHERE member_id = '" + frank + "'"},
+		"a group's grant":      {"DELETE FROM access_grant WHERE subject_id = '" + onCall + "'"},
 		"a document alone":     {"DELETE FROM document WHERE id = '" + budget + "'"},
 		"a unit with all it holds": {
+			"DELETE FROM access_grant WHERE resource_id = '" + storage + "'",
 			"DELETE FROM document WHERE id = '" + backupPlan + "'",
 			"DELETE FROM unit WHERE id = '" + storage + "'",
 			"DELETE FROM access_resource_closure WHERE descendant_id = '" + storage + "'",

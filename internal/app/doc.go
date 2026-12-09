@@ -34,7 +34,9 @@
 // nodes for the database. The database node is the PostgreSQL pool. The sql
 // node is the data package's session over that pool and the pattern catalog,
 // sdk/access's patterns included. The access node is sdk/access's store,
-// through which the domains add their resources. infrastructure.go is the
+// through which the domains add their resources. Both take the form the
+// configuration's access block names, so the scope pattern and the store
+// follow nested groups the same way. infrastructure.go is the
 // service's only file that imports a PostgreSQL provider. The database is
 // schema-bound: a move to another engine changes that file, the migrations,
 // and each statement whose header declares it native.
