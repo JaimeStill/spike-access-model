@@ -6,8 +6,8 @@ and the evidence it needs.
 
 The service stores organization units, which nest, and documents, each in one unit. `warden` is the
 command-line client for its API. Every API request names its caller by UUID. Lists, their totals,
-and single reads show only what the caller's grants let it read, and creates and the rename need a
-grant that allows them. Creating something gives its creator no grant.
+and single reads show only what the caller's grants let it read, and a create or a rename needs a
+grant that allows it. Creating something gives its creator no grant.
 
 ## Run it
 
@@ -21,12 +21,12 @@ cp secrets.example.json secrets.json
 mise run serve
 ```
 
-`mise run serve` uses the local configuration, whose `admin.seed` adds the `demo` units, documents,
-people, machine, and grants in `data/seeds/demo.json` at every start. It leaves rows that already
-exist as they are.
+`mise run serve` uses the local configuration, whose `admin.seed` setting adds the `demo` data at
+every start: the units, documents, people, machine, and grants in `data/seeds/demo.json`. Rows that
+already exist stay as they are.
 
-In a second terminal, also at the root, build `warden` and name the callers. `--as` gives a
-command's caller:
+In a second terminal, also at the root, build `warden` and set a variable to each caller's ID. The
+`--as` flag names a command's caller:
 
 ```sh
 go build -C tools/warden -o ../../bin/warden ./cmd/warden
@@ -38,8 +38,9 @@ erin=5eed0001-0000-4000-8000-000000000005
 reporter=5eed0001-0000-4000-8000-000000000006
 ```
 
-A reader reads units and documents, an editor also creates and renames documents, and an operator
-also creates units. A grant on a unit covers everything beneath it:
+Each grant gives its caller a role. A reader reads units and documents, an editor also creates and
+renames documents, and an operator also creates units. A grant on a unit covers the unit and
+everything beneath it:
 
 | Caller | Grants |
 |---|---|
@@ -58,7 +59,7 @@ for caller in $alice $bob $carol $dave $erin $reporter; do
 done
 ```
 
-Each line is the list's total, then its titles. Dave's grants overlap, and each document still
+Each line is one caller's total, then the titles. Dave's grants overlap, and each document still
 appears and counts once:
 
 ```text
@@ -70,9 +71,9 @@ appears and counts once:
 [2,"Budget","Payroll"]
 ```
 
-A page's `next` is the cursor that `--cursor` takes to read the following page. The cursor carries
-no access: here Carol's shows the Finance reporter only what the reporter may read, with its own
-total:
+A page's `next` is the cursor that `--cursor` takes to read the following page. A cursor gives its
+sender no access. When the Finance reporter sends Carol's, it gets only what it may read, with its
+own total:
 
 ```sh
 next=$(bin/warden document list --size 1 --as "$carol" | jq -r .next)
@@ -82,7 +83,7 @@ bin/warden document list --cursor "$next" --as "$reporter" | jq -c '[.total, .it
 
 ### What a refusal looks like
 
-Name three units and three documents from the `demo` data:
+Set variables to the IDs of three units and three documents in the `demo` data:
 
 ```sh
 northwind=5eed0002-0000-4000-8000-000000000001
@@ -93,8 +94,8 @@ budget=5eed0003-0000-4000-8000-000000000005
 payroll=5eed0003-0000-4000-8000-000000000006
 ```
 
-Bob reads the one document he was granted. Its neighbor in the same unit, and the unit itself,
-answer `404 Not Found`, as an ID that doesn't exist does:
+Bob can read the one document he holds a grant on. For the other document in its unit, and for the
+unit itself, he gets `404 Not Found`, the same as for an ID that doesn't exist:
 
 ```sh
 bin/warden document get "$budget" --as "$bob"
@@ -114,7 +115,7 @@ bin/warden document rename "$roadmap" --version 2 --title "My year" --as "$dave"
 ```
 
 Alice may create documents in Engineering. In Finance she gets `409 Conflict: the unit does not
-exist`, as for a unit that doesn't:
+exist`, the same as for a unit that really doesn't:
 
 ```sh
 bin/warden document create --unit "$engineering" --title Design --as "$alice"
