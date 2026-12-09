@@ -44,12 +44,13 @@
 // and need no caller.
 //
 // The administrative layer holds the schema, go-database's admin service
-// over the pool. Its Start applies the pending migrations, then prepares
-// every statement a domain registered on the sql node against the live
-// schema, and it is ready only once both pass, so a statement that does not
-// match the schema stops the start. The admin service checks statements
-// through a Seeder alone, so the layer gives it one that declares no state.
-// The service mounts no /admin route.
+// over the pool. Its Start applies the pending migrations, sdk/access's set
+// beneath the service's own, then prepares every statement a domain
+// registered on the sql node against the live schema, and it is ready only
+// once both pass, so a statement that does not match the schema stops the
+// start. The admin service checks statements through a Seeder alone, so the
+// layer gives it one that declares no state. The service mounts no /admin
+// route.
 //
 // The middleware stack runs RequestID ahead of RequestLogger, so a request's
 // record carries its ID, and Recoverer inside both, so a handler's panic is

@@ -9,6 +9,7 @@ import (
 	"github.com/standards-lab/sqlate/migrate"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 func defineAdmin(g *graph.Graph, n *Nodes) {
@@ -18,7 +19,7 @@ func defineAdmin(g *graph.Graph, n *Nodes) {
 func (n *Nodes) newSchema(s *graph.Scope) (*admin.Service, error) {
 	sql := s.Use(n.SQL)
 	logger := s.Use(n.Logger)
-	migrator, err := migrate.New(sql.DB, []migrate.Set{data.Migrations()}, migrate.Options{Logger: logger})
+	migrator, err := migrate.New(sql.DB, []migrate.Set{access.Migrations(), data.Migrations()}, migrate.Options{Logger: logger})
 	if err != nil {
 		return nil, err
 	}

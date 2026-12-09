@@ -10,10 +10,12 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
+	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/integration"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
@@ -27,13 +29,32 @@ func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 	}
 	_ = s.Client().Get(t, "/admin/database", asCaller).Problem(t, http.StatusNotFound)
 
-	var applied int
-	if err := db.Pool.QueryRow("SELECT count(*) FROM schema_version WHERE NOT dirty").Scan(&applied); err != nil {
-		t.Fatalf("read the history: %v", err)
+	wantEveryMigration(t, db)
+}
+
+func wantEveryMigration(t *testing.T, db *pgtest.Database) {
+	t.Helper()
+	for table, want := range map[string]int{
+		access.Table:         len(access.Migrations().Migrations),
+		migrate.DefaultTable: len(data.Migrations().Migrations),
+	} {
+		var applied int
+		if err := db.Pool.QueryRow("SELECT count(*) FROM " + table + " WHERE NOT dirty").Scan(&applied); err != nil {
+			t.Fatalf("read the history: %v", err)
+		}
+		if applied != want {
+			t.Errorf("%s: applied migrations = %d, want every one of %d", table, applied, want)
+		}
 	}
-	if applied != len(data.Migrations().Migrations) {
-		t.Errorf("applied migrations = %d, want every one", applied)
-	}
+}
+
+func TestSchema_DatabaseFromBeforeTheAccessSetUpgrades(t *testing.T) {
+	const unitAndDocument = 2
+	before := data.Migrations()
+	before.Migrations = before.Migrations[:unitAndDocument]
+	db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, before)
+	integration.Start(t, integration.Options{Database: db})
+	wantEveryMigration(t, db)
 }
 
 func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
@@ -44,7 +65,7 @@ func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
 		"a document column of other type": {"ALTER TABLE document ALTER COLUMN version TYPE text", "document", "document_view"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, data.Migrations())
+			db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, access.Migrations(), data.Migrations())
 			if _, err := db.Pool.Exec(tc.drift); err != nil {
 				t.Fatalf("drift the schema: %v", err)
 			}
@@ -65,7 +86,7 @@ func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
 }
 
 func TestSchema_TablesTakeAnIDSuppliedAtInsert(t *testing.T) {
-	db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, data.Migrations())
+	db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, access.Migrations(), data.Migrations())
 	for _, insert := range []string{
 		"INSERT INTO unit (id, name) VALUES ($1, 'Acme') RETURNING id",
 		"INSERT INTO document (id, unit_id, title) VALUES ($1, $1, 'Plan') RETURNING id",

@@ -1,0 +1,520 @@
+//go:build integration
+
+package access_test
+
+import (
+	"database/sql"
+	"errors"
+	"maps"
+	"slices"
+	"testing"
+	"testing/fstest"
+	"uuid"
+
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/migrate"
+	"github.com/standards-lab/sqlate/postgres"
+	"github.com/standards-lab/sqlate/postgres/pgtest"
+	"github.com/standards-lab/sqlate/query"
+
+	"github.com/JaimeStill/spike-access-model/sdk/access"
+)
+
+const (
+	dsnEnv         = "ACCESS_INTEGRATION_DSN"
+	databasePrefix = "access_sdk"
+
+	read    = "book.read"
+	retitle = "book.retitle"
+)
+
+var library = migrate.Set{Name: "library", Migrations: []migrate.Migration{
+	{Version: 1, Name: "roles", Transactional: true, Up: `
+INSERT INTO access_role (name) VALUES ('reader'), ('curator'), ('cleaner');
+INSERT INTO access_capability (name) VALUES ('book.read'), ('book.retitle');
+INSERT INTO access_role_capability (role, capability)
+VALUES ('reader', 'book.read'), ('curator', 'book.read'), ('curator', 'book.retitle');`},
+	{Version: 2, Name: "book", Transactional: true, Up: `
+CREATE TABLE book (
+  id uuid PRIMARY KEY REFERENCES access_resource (id),
+  shelf_id uuid,
+  title text NOT NULL,
+  version bigint NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (id, shelf_id) REFERENCES access_resource (id, parent_id)
+);`},
+}}
+
+var statements = fstest.MapFS{
+	"statements/in_scope.sql": {Data: []byte(`--| tier: standard
+SELECT id FROM access_resource WHERE id IN ({{> access.scope}})`)},
+	"statements/ancestors.sql": {Data: []byte(`--| tier: standard
+SELECT ancestor_id FROM access_resource_closure WHERE descendant_id = {{id:uuid}}`)},
+	"statements/book_view.sql": {Data: []byte(`--| tier: standard
+--| key: id
+--| field: id uuid not null
+--| field: title text not null
+SELECT id, title FROM book WHERE id IN ({{> access.scope}})`)},
+	"statements/retitle.sql": {Data: []byte(`--| tier: standard
+UPDATE book SET title = {{title}}, {{> sql.guard_set}}
+WHERE {{> sql.guard_where}} AND id IN ({{> access.scope}})`)},
+	"statements/version.sql": {Data: []byte(`--| tier: standard
+SELECT version FROM book WHERE id = {{id:uuid}} AND id IN ({{> access.scope}})`)},
+	"statements/create.sql": {Data: []byte(`--| tier: standard
+INSERT INTO book (id, shelf_id, title)
+SELECT r.id, r.parent_id, {{title}}
+FROM access_resource r
+WHERE r.id = {{id:uuid}} AND r.id IN ({{> access.scope}})`)},
+}
+
+type world struct {
+	db    *pgtest.Database
+	sess  *sqlate.DB
+	store *access.Store
+	stmts *query.Statements
+	ids   map[string]uuid.UUID
+}
+
+var tree = []struct {
+	name, parent string
+	container    bool
+}{
+	{"library", "", true},
+	{"east", "library", true},
+	{"west", "library", true},
+	{"east shelf", "east", true},
+	{"low shelf", "east", true},
+	{"west shelf", "west", true},
+	{"atlas", "east shelf", false},
+	{"bestiary", "east shelf", false},
+	{"codex", "low shelf", false},
+	{"diary", "west shelf", false},
+	{"archive", "", true},
+	{"ledger", "archive", false},
+	{"loose page", "", false},
+}
+
+func empty(t *testing.T) *world {
+	t.Helper()
+	db := pgtest.Migrated(t, dsnEnv, databasePrefix, access.Migrations(), library)
+	catalog := query.MustCatalog(query.Patterns(), access.Patterns())
+	return &world{
+		db:    db,
+		sess:  db.Session(),
+		store: access.New(postgres.Dialect{}),
+		stmts: catalog.MustCompile(statements, "statements", postgres.Dialect{}),
+		ids:   map[string]uuid.UUID{},
+	}
+}
+
+func filled(t *testing.T) *world {
+	t.Helper()
+	w := empty(t)
+	for _, r := range tree {
+		w.ids[r.name] = uuid.New()
+		resource := access.Resource{ID: w.ids[r.name], Container: r.container}
+		if r.parent != "" {
+			resource.ParentID = w.id(t, r.parent)
+		}
+		w.must(t, func(tx *sqlate.Tx) error { return w.store.AddResource(t.Context(), tx, resource) })
+	}
+	return w
+}
+
+func (w *world) id(t *testing.T, name string) *uuid.UUID {
+	t.Helper()
+	id, ok := w.ids[name]
+	if !ok {
+		t.Fatalf("no resource %q", name)
+	}
+	return &id
+}
+
+func (w *world) run(t *testing.T, fn func(*sqlate.Tx) error) error {
+	t.Helper()
+	_, err := w.sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) { return struct{}{}, fn(tx) }, nil)
+	return err
+}
+
+func (w *world) must(t *testing.T, fn func(*sqlate.Tx) error) {
+	t.Helper()
+	if err := w.run(t, fn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type held struct{ role, on string }
+
+const everywhere = ""
+
+func (w *world) subject(t *testing.T, kind access.Kind, grants ...held) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	w.must(t, func(tx *sqlate.Tx) error {
+		if err := w.store.AddSubject(t.Context(), tx, access.Subject{ID: id, Kind: kind}); err != nil {
+			return err
+		}
+		for _, g := range grants {
+			grant := access.Grant{SubjectID: id, Role: g.role}
+			if g.on != everywhere {
+				grant.ResourceID = w.id(t, g.on)
+			}
+			if err := w.store.AddGrant(t.Context(), tx, grant); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return id
+}
+
+func scope(subject uuid.UUID, capability string) query.Args {
+	return query.Args{"access_subject": subject.String(), "access_capability": capability}
+}
+
+func (w *world) names(t *testing.T, sess sqlate.Session, statement string, args query.Args) []string {
+	t.Helper()
+	ids, err := w.stmts.Statement(statement).Scan(query.Scalar[string]).All(t.Context(), sess, args)
+	if err != nil {
+		t.Fatalf("%s: %v", statement, err)
+	}
+	names := map[string]string{}
+	for name, id := range w.ids {
+		names[id.String()] = name
+	}
+	var out []string
+	for _, id := range ids {
+		out = append(out, names[id])
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (w *world) count(t *testing.T, table string) int {
+	t.Helper()
+	var n int
+	if err := w.db.Pool.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
+}
+
+func sorted(names ...string) []string {
+	slices.Sort(names)
+	return names
+}
+
+func TestScope_SelectsWhatTheGrantsReach(t *testing.T) {
+	w := filled(t)
+	all := slices.Collect(maps.Keys(w.ids))
+	w.subject(t, access.Human, held{"curator", everywhere})
+
+	for name, tc := range map[string]struct {
+		grants     []held
+		capability string
+		want       []string
+	}{
+		"no grant":                                        {nil, read, nil},
+		"service-wide":                                    {[]held{{"reader", everywhere}}, read, all},
+		"a root and every level beneath it":               {[]held{{"reader", "library"}}, read, []string{"library", "east", "west", "east shelf", "low shelf", "west shelf", "atlas", "bestiary", "codex", "diary"}},
+		"a container, not its parent or siblings":         {[]held{{"reader", "east"}}, read, []string{"east", "east shelf", "low shelf", "atlas", "bestiary", "codex"}},
+		"the lowest container":                            {[]held{{"reader", "east shelf"}}, read, []string{"east shelf", "atlas", "bestiary"}},
+		"one resource, not its container or siblings":     {[]held{{"reader", "atlas"}}, read, []string{"atlas"}},
+		"a root that contains nothing":                    {[]held{{"reader", "loose page"}}, read, []string{"loose page"}},
+		"a capability the role lacks":                     {[]held{{"reader", everywhere}, {"reader", "atlas"}}, retitle, nil},
+		"a role with no capability":                       {[]held{{"cleaner", everywhere}}, read, nil},
+		"a capability that does not exist":                {[]held{{"curator", everywhere}}, "book.burn", nil},
+		"each capability from its own grant":              {[]held{{"reader", "library"}, {"curator", "atlas"}}, retitle, []string{"atlas"}},
+		"two roles on one resource":                       {[]held{{"reader", "atlas"}, {"curator", "atlas"}}, read, []string{"atlas"}},
+		"a container, its ancestor, and a resource in it": {[]held{{"reader", "east"}, {"reader", "east shelf"}, {"curator", "atlas"}}, read, []string{"east", "east shelf", "low shelf", "atlas", "bestiary", "codex"}},
+		"every level at once":                             {[]held{{"reader", everywhere}, {"curator", everywhere}, {"reader", "library"}, {"reader", "east shelf"}, {"reader", "atlas"}}, read, all},
+		"grants that do not overlap":                      {[]held{{"reader", "west shelf"}, {"reader", "ledger"}}, read, []string{"west shelf", "diary", "ledger"}},
+	} {
+		for _, kind := range []access.Kind{access.Human, access.Machine} {
+			t.Run(name+" by a "+string(kind), func(t *testing.T) {
+				subject := w.subject(t, kind, tc.grants...)
+				got := w.names(t, w.sess, "in_scope", scope(subject, tc.capability))
+				if want := sorted(slices.Clone(tc.want)...); !slices.Equal(got, want) {
+					t.Errorf("in scope = %q, want %q", got, want)
+				}
+			})
+		}
+	}
+
+	t.Run("an ID with no subject", func(t *testing.T) {
+		if got := w.names(t, w.sess, "in_scope", scope(uuid.New(), read)); len(got) != 0 {
+			t.Errorf("in scope = %q, want nothing", got)
+		}
+	})
+}
+
+type book struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+func (w *world) shelve(t *testing.T, titles ...string) {
+	t.Helper()
+	for _, title := range titles {
+		if _, err := w.db.Pool.Exec("INSERT INTO book (id, shelf_id, title) SELECT id, parent_id, $2 FROM access_resource WHERE id = $1", w.ids[title].String(), title); err != nil {
+			t.Fatalf("shelve %s: %v", title, err)
+		}
+	}
+}
+
+func TestScope_PagesAndTotalsCountAResourceOnce(t *testing.T) {
+	w := filled(t)
+	w.shelve(t, "atlas", "bestiary", "codex", "diary")
+	subject := w.subject(t, access.Human, held{"reader", "east"}, held{"reader", "east shelf"}, held{"curator", "atlas"})
+	view := w.stmts.Statement("book_view").Project(query.Scanner[book]())
+
+	var titles []string
+	for number := 1; number <= 3; number++ {
+		page, err := view.List(t.Context(), w.sess, query.Directives{Sort: []query.Sort{{Field: "title"}}}, query.Page{Number: number, Size: 1}, scope(subject, read))
+		if err != nil {
+			t.Fatalf("page %d: %v", number, err)
+		}
+		if page.Total != 3 || page.More != (number < 3) {
+			t.Errorf("page %d: total = %d, more = %t, want 3 and %t", number, page.Total, page.More, number < 3)
+		}
+		for _, b := range page.Items {
+			titles = append(titles, b.Title)
+		}
+	}
+	if want := []string{"atlas", "bestiary", "codex"}; !slices.Equal(titles, want) {
+		t.Errorf("titles = %q, want %q", titles, want)
+	}
+}
+
+func TestScope_DecidesAGuardedUpdate(t *testing.T) {
+	w := filled(t)
+	w.shelve(t, "atlas", "codex")
+	subject := w.subject(t, access.Machine, held{"reader", "library"}, held{"curator", "east shelf"})
+	guard := w.stmts.Statement("retitle").Guarded(w.stmts.Statement("version"), "version")
+	run := func(name string, version int64) error {
+		_, err := guard.Run(t.Context(), w.sess, version, scope(subject, retitle).With("id", w.ids[name].String()).With("title", "new"))
+		return err
+	}
+
+	if err := run("atlas", 1); err != nil {
+		t.Errorf("a book in scope: %v", err)
+	}
+	if err := run("atlas", 1); !errors.Is(err, query.ErrVersionMismatch) {
+		t.Errorf("a stale version in scope = %v, want a version mismatch", err)
+	}
+	for _, version := range []int64{1, 2} {
+		if err := run("codex", version); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("version %d out of scope = %v, want no row", version, err)
+		}
+	}
+	var title string
+	if err := w.db.Pool.QueryRow("SELECT title FROM book WHERE id = $1", w.ids["codex"].String()).Scan(&title); err != nil {
+		t.Fatalf("read the book: %v", err)
+	}
+	if title != "codex" {
+		t.Errorf("the book out of scope is titled %q, want it unchanged", title)
+	}
+}
+
+func TestScope_DecidesACreateThroughTheResourceItAdds(t *testing.T) {
+	w := filled(t)
+	for name, tc := range map[string]struct {
+		grants []held
+		parent string
+		want   int64
+	}{
+		"a root, service-wide":               {[]held{{"curator", everywhere}}, "", 1},
+		"a root, with a grant on every root": {[]held{{"curator", "library"}, {"curator", "archive"}}, "", 0},
+		"a child, service-wide":              {[]held{{"curator", everywhere}}, "east shelf", 1},
+		"a child, granted its parent":        {[]held{{"curator", "east shelf"}}, "east shelf", 1},
+		"a child, granted an ancestor":       {[]held{{"curator", "library"}}, "east shelf", 1},
+		"a child, granted a sibling alone":   {[]held{{"curator", "atlas"}}, "east shelf", 0},
+		"a child, without the capability":    {[]held{{"reader", everywhere}}, "east shelf", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			subject := w.subject(t, access.Human, tc.grants...)
+			resource := access.Resource{ID: uuid.New()}
+			if tc.parent != "" {
+				resource.ParentID = w.id(t, tc.parent)
+			}
+			w.must(t, func(tx *sqlate.Tx) error {
+				if err := w.store.AddResource(t.Context(), tx, resource); err != nil {
+					return err
+				}
+				created, err := w.stmts.Statement("create").Exec(t.Context(), tx, scope(subject, retitle).With("id", resource.ID.String()).With("title", name))
+				if created != tc.want {
+					t.Errorf("created %d rows, want %d", created, tc.want)
+				}
+				return err
+			})
+		})
+	}
+}
+
+func TestAddResource_StoresAncestorsOfContainersAlone(t *testing.T) {
+	w := filled(t)
+	for name, want := range map[string][]string{
+		"library":    {"library"},
+		"east shelf": {"east shelf", "east", "library"},
+		"atlas":      nil,
+		"loose page": nil,
+	} {
+		got := w.names(t, w.sess, "ancestors", query.Args{"id": w.ids[name].String()})
+		if !slices.Equal(got, sorted(want...)) {
+			t.Errorf("ancestors of %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestAddResource_Refusals(t *testing.T) {
+	w := filled(t)
+	before := w.count(t, "access_resource")
+	self, unknown := uuid.New(), uuid.New()
+	for name, tc := range map[string]struct {
+		resource access.Resource
+		want     error
+	}{
+		"a parent that can't contain": {access.Resource{ID: uuid.New(), ParentID: w.id(t, "atlas")}, access.ErrParentRefused},
+		"a container under one":       {access.Resource{ID: uuid.New(), ParentID: w.id(t, "atlas"), Container: true}, access.ErrParentRefused},
+		"a parent that doesn't exist": {access.Resource{ID: uuid.New(), ParentID: &unknown}, access.ErrParentRefused},
+		"itself as its parent":        {access.Resource{ID: self, ParentID: &self, Container: true}, access.ErrParentRefused},
+		"an ID in use":                {access.Resource{ID: w.ids["atlas"], ParentID: w.id(t, "west shelf")}, access.ErrResourceExists},
+		"an ID in use, unchanged":     {access.Resource{ID: w.ids["east"], ParentID: w.id(t, "library"), Container: true}, access.ErrResourceExists},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddResource(t.Context(), tx, tc.resource) })
+			if !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	if after := w.count(t, "access_resource"); after != before {
+		t.Errorf("resources = %d, want the %d there were", after, before)
+	}
+}
+
+func TestAddSubject_Refusals(t *testing.T) {
+	w := empty(t)
+	taken := w.subject(t, access.Human)
+	for name, tc := range map[string]struct {
+		subject access.Subject
+		want    error
+	}{
+		"an ID in use":    {access.Subject{ID: taken, Kind: access.Machine}, access.ErrSubjectExists},
+		"an unknown kind": {access.Subject{ID: uuid.New(), Kind: "robot"}, sqlate.ErrCheckViolation},
+		"no kind":         {access.Subject{ID: uuid.New()}, sqlate.ErrCheckViolation},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddSubject(t.Context(), tx, tc.subject) })
+			if !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	if n := w.count(t, "access_subject"); n != 1 {
+		t.Errorf("subjects = %d, want the first alone", n)
+	}
+}
+
+func TestAddGrant_TheSameGrantTwiceLeavesOne(t *testing.T) {
+	w := filled(t)
+	subject := w.subject(t, access.Human)
+	for i, grant := range []access.Grant{
+		{SubjectID: subject, Role: "reader"},
+		{SubjectID: subject, Role: "reader", ResourceID: w.id(t, "atlas")},
+		{SubjectID: subject, Role: "curator", ResourceID: w.id(t, "atlas")},
+	} {
+		for range 2 {
+			w.must(t, func(tx *sqlate.Tx) error { return w.store.AddGrant(t.Context(), tx, grant) })
+		}
+		if n := w.count(t, "access_grant"); n != i+1 {
+			t.Errorf("grants after adding %+v twice = %d, want %d", grant, n, i+1)
+		}
+	}
+}
+
+func TestAddGrant_Refusals(t *testing.T) {
+	w := empty(t)
+	subject, unknown := w.subject(t, access.Human), uuid.New()
+	for name, tc := range map[string]struct {
+		grant access.Grant
+		want  error
+	}{
+		"a subject that doesn't exist":  {access.Grant{SubjectID: unknown, Role: "reader"}, access.ErrSubjectMissing},
+		"a role that doesn't exist":     {access.Grant{SubjectID: subject, Role: "owner"}, access.ErrRoleMissing},
+		"a resource that doesn't exist": {access.Grant{SubjectID: subject, Role: "reader", ResourceID: &unknown}, access.ErrResourceMissing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddGrant(t.Context(), tx, tc.grant) })
+			if !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
+	w := empty(t)
+	abandoned := errors.New("abandoned")
+	subject, resource := uuid.New(), uuid.New()
+	w.ids["room"] = resource
+	err := w.run(t, func(tx *sqlate.Tx) error {
+		if err := errors.Join(
+			w.store.AddSubject(t.Context(), tx, access.Subject{ID: subject, Kind: access.Human}),
+			w.store.AddResource(t.Context(), tx, access.Resource{ID: resource, Container: true}),
+			w.store.AddGrant(t.Context(), tx, access.Grant{SubjectID: subject, Role: "reader", ResourceID: &resource}),
+		); err != nil {
+			return err
+		}
+		if got := w.names(t, tx, "in_scope", scope(subject, read)); !slices.Equal(got, []string{"room"}) {
+			t.Errorf("in scope before the rollback = %q, want the room", got)
+		}
+		return abandoned
+	})
+	if !errors.Is(err, abandoned) {
+		t.Fatalf("error = %v, want the caller's", err)
+	}
+	for _, table := range []string{"access_subject", "access_resource", "access_resource_closure", "access_grant"} {
+		if n := w.count(t, table); n != 0 {
+			t.Errorf("%s holds %d rows after the rollback, want none", table, n)
+		}
+	}
+}
+
+func TestMigrations_AConsumersParentMustMatchTheResources(t *testing.T) {
+	w := filled(t)
+	insert := func(parent string) error {
+		_, err := w.sess.ExecContext(t.Context(), "INSERT INTO book (id, shelf_id, title) VALUES ($1, $2, 'Atlas')", w.ids["atlas"].String(), w.ids[parent].String())
+		return err
+	}
+	if err := insert("west shelf"); !errors.Is(err, sqlate.ErrForeignKeyViolation) {
+		t.Errorf("another parent = %v, want a foreign key violation", err)
+	}
+	if err := insert("east shelf"); err != nil {
+		t.Errorf("the resource's parent: %v", err)
+	}
+}
+
+func TestMigrations_RevertAndApplyAgain(t *testing.T) {
+	db := pgtest.Create(t, dsnEnv, databasePrefix)
+	m, err := migrate.New(db.Session(), []migrate.Set{access.Migrations()}, migrate.Options{})
+	if err != nil {
+		t.Fatalf("migrate.New: %v", err)
+	}
+	if err := errors.Join(m.Up(t.Context()), m.Reset(t.Context())); err != nil {
+		t.Fatalf("apply and revert: %v", err)
+	}
+	var left int
+	if err := db.Pool.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'").Scan(&left); err != nil {
+		t.Fatalf("read the tables: %v", err)
+	}
+	if left != 0 {
+		t.Errorf("tables left after the revert = %d, want none", left)
+	}
+	if err := m.Up(t.Context()); err != nil {
+		t.Fatalf("apply again: %v", err)
+	}
+	if err := access.New(postgres.Dialect{}).Verify(t.Context(), db.Session()); err != nil {
+		t.Errorf("Verify: %v", err)
+	}
+}

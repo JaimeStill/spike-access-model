@@ -73,5 +73,5 @@ mise run integration
 ```
 
 The check builds, lints, and tests the code, and needs no database. The integration task needs Docker:
-it runs the built `warden` against the built service on a throwaway PostgreSQL, which it removes
-whether the tests pass or fail. The spike has no CI, so run both yourself.
+it tests `sdk/access`, and the built `warden` against the built service, on a throwaway PostgreSQL,
+which it removes whether the tests pass or fail. The spike has no CI, so run both yourself.
