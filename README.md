@@ -83,7 +83,7 @@ done
 ```
 
 Each line is one caller's total, then the titles. Dave's grants overlap, and Frank reaches Staff's
-grant through both of On call's groups, and each document still appears and counts once:
+grant through both of On call's groups. Each document still appears and counts once:
 
 ```text
 [3,"Roadmap","Runbook","Backup plan"]

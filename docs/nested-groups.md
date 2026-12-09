@@ -15,7 +15,7 @@ changes a group. The `demo` data adds its groups through `sdk/access`'s Go funct
 
 | Table | Holds |
 |---|---|
-| `access_subject` | now also the kind `group` ([migration 0005](../sdk/access/migrations/0005_group.up.sql)) |
+| `access_subject` | the kind `group`, beside `human` and `machine` ([migration 0005](../sdk/access/migrations/0005_group.up.sql)) |
 | `access_membership` | each group's direct members, a person, a machine, or a group ([migration 0006](../sdk/access/migrations/0006_membership.up.sql)) |
 | `access_group_closure` | each group paired with itself and with each group that contains it, at any depth ([migration 0007](../sdk/access/migrations/0007_group_closure.up.sql)) |
 
@@ -55,15 +55,15 @@ written. The check runs before the insert, so the caller's transaction stays usa
   is one lookup: it refuses when the new member is the group or contains it. The group's pair with
   itself answers "a group as its own member" with the same lookup.
 
-A person named as a group is refused as `ErrGroupRefused` in both forms, as before.
+A membership in a person or a machine is refused as `ErrGroupRefused` in both forms.
 
 ## Keeping the closure
 
-`Store.AddMembership` and `Store.RemoveMembership` keep the closure current in both forms, so the
-service can switch forms without a rebuild. Each runs its closure statements after the membership's
-own, in the caller's transaction:
+`Store.AddSubject`, `Store.AddMembership`, and `Store.RemoveMembership` keep the closure current in
+both forms, so the service can switch forms without a rebuild. Each runs its closure statements
+after the row it adds or removes, in the caller's transaction:
 
-- **A new group** gets its pair with itself.
+- **A new group.** `Store.AddSubject` adds its pair with itself.
 - **Adding a group to a group.** [`link_nesting.sql`](../sdk/access/statements/link_nesting.sql)
   pairs the container and every group that contains it with the new member and every group the
   member contains. A pair another path already formed is left as it is.
@@ -77,12 +77,12 @@ own, in the caller's transaction:
 
 ## The lock
 
-A change whose member is a group takes a transaction-scoped advisory lock first
-([`lock_nesting.sql`](../sdk/access/statements/lock_nesting.sql)). So two such changes take turns,
-and two concurrent changes can't together form a cycle. The lock is
-taken unless the member is a person or a machine the transaction can see. A group created in
-another transaction that hasn't committed is invisible, so it takes the lock too. A change whose
-member is a person or a machine waits for no other.
+A change whose member is a group first takes a transaction-scoped advisory lock
+([`lock_nesting.sql`](../sdk/access/statements/lock_nesting.sql)), so such changes take turns and
+two concurrent changes can't together form a cycle. The change skips the lock only when its member
+is a person or a machine the transaction can see. A member created in another transaction that
+hasn't committed is invisible, so a change naming it takes the lock too. A change whose member is a
+person or a machine waits for no other.
 
 The cycle check and the closure upkeep rely on READ COMMITTED, PostgreSQL's default. Each statement
 after the lock then reads what the change before it committed.
