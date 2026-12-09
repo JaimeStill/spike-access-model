@@ -2,7 +2,9 @@ package document
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/JaimeStill/spike-access-model/text"
@@ -12,7 +14,7 @@ const maxTitleLength = 200
 
 // Document is one document as the read contract presents it. Version is
 // what a rename names in If-Match. The json tags are the scan contract: the
-// read model's columns carry the same names.
+// read model's columns have the same names.
 type Document struct {
 	ID        string    `json:"id"`
 	UnitID    string    `json:"unit_id"`
@@ -61,6 +63,21 @@ func validTitle(title string) error {
 type Identity struct {
 	ID      string `json:"id"`
 	Version int64  `json:"version"`
+}
+
+// Label is one label on a document: its name, its set, and the set's mode,
+// all or any. The json tags are the scan contract.
+type Label struct {
+	Name string `json:"name"`
+	Set  string `json:"set"`
+	Mode string `json:"mode"`
+}
+
+func validLabel(label string) error {
+	if !utf8.ValidString(label) || strings.ContainsRune(label, 0) {
+		return fmt.Errorf("%w: label must be UTF-8 and hold no NUL character", ErrValidation)
+	}
+	return nil
 }
 
 type seededDocument struct {

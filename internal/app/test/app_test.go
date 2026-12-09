@@ -126,7 +126,7 @@ func assertProbeHeaders(t *testing.T, path string, header http.Header) {
 		t.Errorf("GET %s Cache-Control = %q, want no-store", path, got)
 	}
 	if header.Get(mw.RequestIDHeader) == "" {
-		t.Errorf("GET %s carries no %s response header; RequestID is not wired", path, mw.RequestIDHeader)
+		t.Errorf("GET %s has no %s response header; RequestID is not wired", path, mw.RequestIDHeader)
 	}
 }
 
@@ -148,7 +148,7 @@ func TestRun_ServesProbesThenDrains(t *testing.T) {
 
 	out := r.log.String()
 	if !strings.Contains(out, `msg="server stopped"`) {
-		t.Error("log carries no stop record after the drain")
+		t.Error("log has no stop record after the drain")
 	}
 	if !strings.Contains(out, "url.path="+web.HealthPath) {
 		t.Error("log has no probe request record; the middleware stack is not wired")

@@ -2,7 +2,7 @@
 
 ## Question
 
-Can authorization evaluated as SQL in the service's own database carry document sharing, with no
+Can authorization evaluated as SQL in the service's own database support document sharing, with no
 relationship store?
 
 Grants apply to organization units, to single documents, and service-wide, and are held by people,
@@ -30,13 +30,17 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 2. Nested groups work through a recursive query and a closure table, compared on reads and on
    membership changes: [Nested groups](../docs/nested-groups.md). The cost comparison waits for the
    `measurement` task.
-3. Labels block a reader despite any grant, in `all` and `any` sets.
-4. Share and revoke are authorized, and take effect on the next read.
-5. Every page and total matches an expected result computed independently of the SQL.
-6. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
-7. SpiceDB makes the same decisions on the same data, with the cost of its checks, lists, and totals.
-8. The recommendation: go-auth's grant schema and scope predicate, and whether per-document sharing
-   still triggers a relationship store.
+3. Labels block a reader despite any grant, in `all` and `any` sets:
+   [Label sets](../docs/label-sets.md). The cost of the label step waits for the `measurement` task.
+4. Subjects, groups, memberships, grants, and labels are managed through routes the same predicate
+   authorizes.
+5. Every access change emits one event that listening clients follow.
+6. Share and revoke are authorized, and take effect on the next read.
+7. Every page and total matches an expected result computed independently of the SQL.
+8. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
+9. SpiceDB makes the same decisions on the same data, with the cost of its checks, lists, and totals.
+10. The recommendation: go-auth's grant schema and scope predicate, and whether per-document
+    sharing still triggers a relationship store.
 
 ## The answer
 
@@ -47,8 +51,12 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **groups** (built): nested groups that hold grants, in [`sdk/access`](../sdk/access/) and its
   predicate, in a recursive form and a closure form that the service's `access.form` setting
   chooses
-- **labels** (planned): label sets that block a reader despite a grant, in `sdk/access` and its
-  predicate
+- **labels** (built): label sets that block a reader despite a grant, in
+  [`sdk/access`](../sdk/access/) and its predicate, and the service's document-label routes:
+  [Label sets](../docs/label-sets.md)
+- **management** (planned): a package beside `sdk/access` that publishes a route group for managing
+  subjects, groups, memberships, grants, and labels
+- **events** (planned): one event per access-changing command, through go-messaging's outbox
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate
 - **warden** (built): the CLI with one command per route of the service's API, its own module at
@@ -56,7 +64,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **dataset** (planned): the generated data at both sizes, and the expected results computed
   independently of the SQL
 - **measurement** (planned): latency and query plans by kind of reader
-- **spicedb** (planned): the SpiceDB version, bulk loaded from the same data
+- **spicedb** (planned): the SpiceDB version, the only store of grants, memberships, and labels,
+  loaded from the same generated data
 
 ## Prior art
 

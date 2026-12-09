@@ -58,10 +58,14 @@ func TestSeed_RefusesAStateItCannotReadBeforeAnyIO(t *testing.T) {
 }
 
 const (
-	demoPeople      = 9
-	demoGroups      = 4
-	demoMemberships = 7
-	demoGrants      = 11
+	demoPeople         = 10
+	demoGroups         = 4
+	demoMemberships    = 7
+	demoLabelSets      = 2
+	demoLabels         = 4
+	demoSubjectLabels  = 8
+	demoResourceLabels = 4
+	demoGrants         = 12
 )
 
 func scalar(v driver.Value) sqltest.Response {
@@ -71,7 +75,7 @@ func scalar(v driver.Value) sqltest.Response {
 func scriptDemo(rec *sqltest.Recorder, grants bool) {
 	absent, wrote := scalar(int64(0)), sqltest.Response{Affected: 1}
 	rec.Queue(sqltest.Response{})
-	for _, group := range []bool{false, false, false, false, false, false, true, true, true, true, false, false, false} {
+	for _, group := range []bool{false, false, false, false, false, false, true, true, true, true, false, false, false, false} {
 		rec.Queue(absent, wrote)
 		if group {
 			rec.Queue(wrote)
@@ -87,9 +91,30 @@ func scriptDemo(rec *sqltest.Recorder, grants bool) {
 	if !grants {
 		return
 	}
+	for range demoLabelSets {
+		rec.Queue(absent, scalar(false), wrote)
+	}
+	for range demoLabels {
+		rec.Queue(absent, checked("taken", "set_known"), wrote)
+	}
+	for range demoSubjectLabels {
+		rec.Queue(absent, checked("held", "subject_known", "label_known"), wrote)
+	}
+	for range demoResourceLabels {
+		rec.Queue(absent, checked("included", "resource_known", "label_known"), wrote)
+	}
 	for range demoGrants {
 		rec.Queue(absent, wrote)
 	}
+}
+
+func checked(existing string, references ...string) sqltest.Response {
+	var row []driver.Value
+	for range references {
+		row = append(row, true)
+	}
+	columns := append(slices.Clone(references), existing)
+	return sqltest.Response{Columns: columns, Rows: [][]driver.Value{append(row, false)}}
 }
 
 func TestSeed_AFailedPartRollsTheStateBack(t *testing.T) {
@@ -149,7 +174,11 @@ func TestSeed_TheDemoStateNestsGroupsThroughTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
-	want := admin.Seeded{"subjects": demoPeople + demoGroups, "memberships": demoMemberships, "units": 5, "documents": 6, "grants": demoGrants}
+	want := admin.Seeded{
+		"subjects": demoPeople + demoGroups, "memberships": demoMemberships, "units": 5, "documents": 6,
+		"label_sets": demoLabelSets, "labels": demoLabels, "subject_labels": demoSubjectLabels, "resource_labels": demoResourceLabels,
+		"grants": demoGrants,
+	}
 	if !maps.Equal(seeded, want) {
 		t.Errorf("seeded = %v, want %v", seeded, want)
 	}
@@ -175,5 +204,42 @@ func TestSeed_TheDemoStateNestsGroupsThroughTheStore(t *testing.T) {
 		{onCall, frank}, {finance, grace}, {engineering, backupAgent},
 	}; !slices.EqualFunc(members, want, slices.Equal) {
 		t.Errorf("memberships = %v, want %v", members, want)
+	}
+}
+
+func TestSeed_TheDemoStateLabelsThroughTheStore(t *testing.T) {
+	const (
+		alice    = "5eed0001-0000-4000-8000-000000000001"
+		carol    = "5eed0001-0000-4000-8000-000000000003"
+		reporter = "5eed0001-0000-4000-8000-000000000006"
+		engStaff = "5eed0001-0000-4000-8000-000000000008"
+		finStaff = "5eed0001-0000-4000-8000-000000000009"
+		hana     = "5eed0001-0000-4000-8000-000000000014"
+		runbook  = "5eed0003-0000-4000-8000-000000000003"
+		payroll  = "5eed0003-0000-4000-8000-000000000006"
+	)
+	s, rec := seeder(t, part{key: "units"}, part{key: "documents"})
+	scriptDemo(rec, true)
+	if _, err := s.Seed(t.Context(), "demo"); err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+
+	for into, want := range map[string][][]any{
+		"INSERT INTO access_label_set": {{"compartment", "all"}, {"region", "any"}},
+		"INSERT INTO access_label":     {{"hr", "compartment"}, {"finance", "compartment"}, {"emea", "region"}, {"amer", "region"}},
+		"INSERT INTO access_subject_label": {
+			{finStaff, "hr"}, {finStaff, "finance"}, {engStaff, "emea"}, {alice, "amer"},
+			{carol, "amer"}, {reporter, "finance"}, {hana, "hr"}, {hana, "finance"},
+		},
+		"INSERT INTO access_resource_label": {{payroll, "hr"}, {payroll, "finance"}, {runbook, "emea"}, {runbook, "amer"}},
+	} {
+		if got := written(rec, into+" "); !slices.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("%s = %v, want %v", into, got, want)
+		}
+	}
+
+	grants := written(rec, "INSERT INTO access_grant")
+	if want := []any{hana, "labeler", "5eed0002-0000-4000-8000-000000000005"}; len(grants) != demoGrants || !slices.Equal(grants[len(grants)-1], want) {
+		t.Errorf("grants = %v, want %d ending with %v", grants, demoGrants, want)
 	}
 }

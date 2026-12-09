@@ -35,6 +35,7 @@ const (
 	readCapability   = "spike.document.read"
 	createCapability = "spike.document.create"
 	renameCapability = "spike.document.rename"
+	labelCapability  = "spike.document.label"
 )
 
 var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
@@ -59,6 +60,28 @@ func versions(current ...int64) sqltest.Response {
 	r := sqltest.Response{Columns: []string{"version"}}
 	for _, v := range current {
 		r.Rows = append(r.Rows, []driver.Value{v})
+	}
+	return r
+}
+
+func labelState(rows ...[2]bool) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"known", "included"}}
+	for _, row := range rows {
+		r.Rows = append(r.Rows, []driver.Value{row[0], row[1]})
+	}
+	return r
+}
+
+var (
+	unknownLabel = labelState([2]bool{false, false})
+	labelOff     = labelState([2]bool{true, false})
+	labelOn      = labelState([2]bool{true, true})
+)
+
+func labels(rows ...[3]string) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"name", "set", "mode"}}
+	for _, l := range rows {
+		r.Rows = append(r.Rows, []driver.Value{l[0], l[1], l[2]})
 	}
 	return r
 }
@@ -156,6 +179,12 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 		"rename: a control character":      {"PUT", "/documents/" + documentID, `{"title":"a\nb"}`, `"1"`, 400, "control character"},
 		"rename: an invalid byte":          {"PUT", "/documents/" + documentID, "{\"title\":\"a\xff\"}", `"1"`, 400, "must be UTF-8"},
 		"rename: no version, nor any body": {"PUT", "/documents/" + documentID, "", "", 428, "If-Match"},
+		"labels: a malformed ID":           {"GET", "/documents/nope/labels", "", "", 400, "UUID"},
+		"add label: a malformed ID":        {"PUT", "/documents/nope/labels/hr", "", "", 400, "UUID"},
+		"add label: an invalid byte":       {"PUT", "/documents/" + documentID + "/labels/h%FFr", "", "", 400, "label must be UTF-8"},
+		"add label: a NUL character":       {"PUT", "/documents/" + documentID + "/labels/h%00r", "", "", 400, "no NUL character"},
+		"remove label: a malformed ID":     {"DELETE", "/documents/nope/labels/hr", "", "", 400, "UUID"},
+		"remove label: an invalid byte":    {"DELETE", "/documents/" + documentID + "/labels/h%FFr", "", "", 400, "label must be UTF-8"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t)
@@ -184,18 +213,33 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 		status             int
 		detail             string
 	}{
-		"create: a missing unit":           {[]sqltest.Response{domaintest.ParentRefused()}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
-		"create: a unit out of scope":      {[]sqltest.Response{added, noRow}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
-		"create: an ID already in use":     {[]sqltest.Response{domaintest.Violation(sqlate.ErrUniqueViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
-		"create: a breached check":         {[]sqltest.Response{added, domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
-		"find: an unknown ID":              {[]sqltest.Response{documents()}, "GET", "/documents/" + documentID, "", http.StatusNotFound, ""},
-		"list: a value not of its type":    {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}}, "GET", "/documents?unit_id=nope", "", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
-		"list: an unreachable database":    {[]sqltest.Response{unreachable}, "GET", "/documents", "", http.StatusServiceUnavailable, ""},
-		"rename: a stale version":          {[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, rename, http.StatusPreconditionFailed, "the If-Match version is not the current version"},
-		"rename: an unknown ID":            {[]sqltest.Response{{Affected: 0}, versions()}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
-		"rename: in scope at the check":    {[]sqltest.Response{{Affected: 0}, versions(3)}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
-		"rename: an unreachable database":  {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
-		"rename: unreachable at the check": {[]sqltest.Response{{Affected: 0}, unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
+		"create: a missing unit":               {[]sqltest.Response{domaintest.ParentRefused()}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
+		"create: a unit out of scope":          {[]sqltest.Response{added, noRow}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
+		"create: an ID already in use":         {[]sqltest.Response{domaintest.Violation(sqlate.ErrUniqueViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"create: a breached check":             {[]sqltest.Response{added, domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"find: an unknown ID":                  {[]sqltest.Response{documents()}, "GET", "/documents/" + documentID, "", http.StatusNotFound, ""},
+		"list: a value not of its type":        {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}}, "GET", "/documents?unit_id=nope", "", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
+		"list: an unreachable database":        {[]sqltest.Response{unreachable}, "GET", "/documents", "", http.StatusServiceUnavailable, ""},
+		"rename: a stale version":              {[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, rename, http.StatusPreconditionFailed, "the If-Match version is not the current version"},
+		"rename: an unknown ID":                {[]sqltest.Response{{Affected: 0}, versions()}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
+		"rename: in scope at the check":        {[]sqltest.Response{{Affected: 0}, versions(3)}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
+		"rename: an unreachable database":      {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
+		"rename: unreachable at the check":     {[]sqltest.Response{{Affected: 0}, unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
+		"add label: refused":                   {[]sqltest.Response{labelState()}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
+		"add label: an unknown label":          {[]sqltest.Response{unknownLabel}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the label does not exist"},
+		"add label: a label already on":        {[]sqltest.Response{labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
+		"add label: overtaken by another add":  {[]sqltest.Response{labelOff, domaintest.Violation(sqlate.ErrUniqueViolation), labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
+		"add label: refused at the write":      {[]sqltest.Response{labelOff, {Affected: 0}, labelState()}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
+		"add label: unreachable":               {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
+		"add label: unreachable at the write":  {[]sqltest.Response{labelOff, unreachable}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
+		"remove label: refused":                {[]sqltest.Response{labelState()}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
+		"remove label: an unknown label":       {[]sqltest.Response{unknownLabel}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the label does not exist"},
+		"remove label: a label not on it":      {[]sqltest.Response{labelOff}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document does not include the label"},
+		"remove label: overtaken by a removal": {[]sqltest.Response{labelOn, {Affected: 0}, labelOff}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document does not include the label"},
+		"remove label: refused at the write":   {[]sqltest.Response{labelOn, {Affected: 0}, labelState()}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
+		"remove label: unreachable":            {[]sqltest.Response{unreachable}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
+		"labels: refused":                      {[]sqltest.Response{labels(), documents()}, "GET", "/documents/" + documentID + "/labels", "", http.StatusNotFound, ""},
+		"labels: unreachable":                  {[]sqltest.Response{unreachable}, "GET", "/documents/" + documentID + "/labels", "", http.StatusServiceUnavailable, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, _ := routes(t, tc.responses...)
@@ -239,6 +283,14 @@ func TestCommands_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
 		"rename": {
 			[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, `{"title":"Plan"}`,
 			map[int][]any{0: {other, renameCapability}, 1: {other, renameCapability}},
+		},
+		"add label": {
+			[]sqltest.Response{labelOff, {Affected: 1}}, "PUT", "/documents/" + documentID + "/labels/hr", "",
+			map[int][]any{0: {other, labelCapability}, 1: {other, labelCapability}},
+		},
+		"remove label": {
+			[]sqltest.Response{labelOn, {Affected: 1}}, "DELETE", "/documents/" + documentID + "/labels/hr", "",
+			map[int][]any{0: {other, labelCapability}, 1: {other, labelCapability}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -323,5 +375,63 @@ func TestReads_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
 		if rec := send(other, "/documents?"+field+"="+domaintest.Caller); rec.Code != http.StatusBadRequest {
 			t.Errorf("a filter on %s = %d, want 400", field, rec.Code)
 		}
+	}
+}
+
+func TestLabelChanges_Answer204WhenTheyChangeTheLabels(t *testing.T) {
+	const path = "/documents/" + documentID + "/labels/"
+	for name, tc := range map[string]struct {
+		method, label, escaped string
+		responses              []sqltest.Response
+	}{
+		"add: a label put on":       {"PUT", "hr", "hr", []sqltest.Response{labelOff, {Affected: 1}}},
+		"add: an escaped label":     {"PUT", "human resources", "human%20resources", []sqltest.Response{labelOff, {Affected: 1}}},
+		"remove: a label taken off": {"DELETE", "hr", "hr", []sqltest.Response{labelOn, {Affected: 1}}},
+		"remove: an escaped label":  {"DELETE", "human resources", "human%20resources", []sqltest.Response{labelOn, {Affected: 1}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, tc.responses...)
+			rec := domaintest.Send(h, tc.method, path+tc.escaped, "")
+			if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+				t.Errorf("answer = %d %s, want 204 and no body", rec.Code, rec.Body)
+			}
+			calls := db.Calls()
+			if len(calls) != len(tc.responses) {
+				t.Fatalf("calls = %+v, want %d", calls, len(tc.responses))
+			}
+			for _, call := range calls {
+				if !slices.Equal(call.Args, []any{tc.label, documentID, domaintest.Caller, labelCapability}) {
+					t.Errorf("args = %v, want the label, the ID, the caller, and %s", call.Args, labelCapability)
+				}
+			}
+		})
+	}
+}
+
+func TestLabels_AnswersTheDocumentsLabels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		responses []sqltest.Response
+		want      string
+	}{
+		"labels": {
+			[]sqltest.Response{labels([3]string{"finance", "compartment", "all"}, [3]string{"emea", "region", "any"})},
+			`[{"name":"finance","set":"compartment","mode":"all"},{"name":"emea","set":"region","mode":"any"}]`,
+		},
+		"none": {[]sqltest.Response{labels(), documents("Plan")}, `[]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, tc.responses...)
+			rec := domaintest.Send(h, "GET", "/documents/"+documentID+"/labels", "")
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tc.want {
+				t.Errorf("answer = %d %s, want 200 %s", rec.Code, got, tc.want)
+			}
+			calls := db.Calls()
+			if len(calls) != len(tc.responses) {
+				t.Fatalf("calls = %+v, want %d", calls, len(tc.responses))
+			}
+			if args := calls[0].Args; !slices.Equal(args, []any{documentID, domaintest.Caller, readCapability}) {
+				t.Errorf("args = %v, want the ID, the caller, and %s", args, readCapability)
+			}
+		})
 	}
 }

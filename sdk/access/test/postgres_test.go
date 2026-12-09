@@ -656,6 +656,10 @@ func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 			w.store.AddMembership(t.Context(), tx, access.Membership{GroupID: group, MemberID: subject}),
 			w.store.AddResource(t.Context(), tx, access.Resource{ID: resource, Container: true}),
 			w.store.AddGrant(t.Context(), tx, access.Grant{SubjectID: group, Role: "reader", ResourceID: &resource}),
+			w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All}),
+			w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"}),
+			w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: group, Label: "hr"}),
+			w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: resource, Label: "hr"}),
 		); err != nil {
 			return err
 		}
@@ -667,7 +671,10 @@ func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 	if !errors.Is(err, abandoned) {
 		t.Fatalf("error = %v, want the caller's", err)
 	}
-	for _, table := range []string{"access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant"} {
+	for _, table := range []string{
+		"access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant",
+		"access_label_set", "access_label", "access_subject_label", "access_resource_label",
+	} {
 		if n := w.count(t, table); n != 0 {
 			t.Errorf("%s holds %d rows after the rollback, want none", table, n)
 		}

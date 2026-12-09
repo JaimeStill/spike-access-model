@@ -1,4 +1,4 @@
--- The roles and the capabilities each one carries. The consumer's own
+-- The roles and the capabilities each one grants. The consumer's own
 -- migrations add the rows.
 CREATE TABLE access_role (
   name text NOT NULL,

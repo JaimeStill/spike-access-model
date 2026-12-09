@@ -12,7 +12,8 @@
     { "id": "5eed0001-0000-4000-8000-000000000010", "kind": "group", "name": "On call" },
     { "id": "5eed0001-0000-4000-8000-000000000011", "kind": "human", "name": "Frank" },
     { "id": "5eed0001-0000-4000-8000-000000000012", "kind": "human", "name": "Grace" },
-    { "id": "5eed0001-0000-4000-8000-000000000013", "kind": "machine", "name": "Backup agent" }
+    { "id": "5eed0001-0000-4000-8000-000000000013", "kind": "machine", "name": "Backup agent" },
+    { "id": "5eed0001-0000-4000-8000-000000000014", "kind": "human", "name": "Hana" }
   ],
   "memberships": [
     { "group_id": "5eed0001-0000-4000-8000-000000000007", "member_id": "5eed0001-0000-4000-8000-000000000008" },
@@ -49,6 +50,33 @@
     { "subject_id": "5eed0001-0000-4000-8000-000000000007", "role": "reader", "resource_id": "5eed0003-0000-4000-8000-000000000001" },
     { "subject_id": "5eed0001-0000-4000-8000-000000000008", "role": "reader", "resource_id": "5eed0002-0000-4000-8000-000000000002" },
     { "subject_id": "5eed0001-0000-4000-8000-000000000009", "role": "reader", "resource_id": "5eed0002-0000-4000-8000-000000000005" },
-    { "subject_id": "5eed0001-0000-4000-8000-000000000010", "role": "editor", "resource_id": "5eed0002-0000-4000-8000-000000000004" }
+    { "subject_id": "5eed0001-0000-4000-8000-000000000010", "role": "editor", "resource_id": "5eed0002-0000-4000-8000-000000000004" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000014", "role": "labeler", "resource_id": "5eed0002-0000-4000-8000-000000000005" }
+  ],
+  "label_sets": [
+    { "name": "compartment", "mode": "all" },
+    { "name": "region", "mode": "any" }
+  ],
+  "labels": [
+    { "name": "hr", "set": "compartment" },
+    { "name": "finance", "set": "compartment" },
+    { "name": "emea", "set": "region" },
+    { "name": "amer", "set": "region" }
+  ],
+  "subject_labels": [
+    { "subject_id": "5eed0001-0000-4000-8000-000000000009", "label": "hr" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000009", "label": "finance" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000008", "label": "emea" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000001", "label": "amer" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000003", "label": "amer" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000006", "label": "finance" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000014", "label": "hr" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000014", "label": "finance" }
+  ],
+  "resource_labels": [
+    { "resource_id": "5eed0003-0000-4000-8000-000000000006", "label": "hr" },
+    { "resource_id": "5eed0003-0000-4000-8000-000000000006", "label": "finance" },
+    { "resource_id": "5eed0003-0000-4000-8000-000000000003", "label": "emea" },
+    { "resource_id": "5eed0003-0000-4000-8000-000000000003", "label": "amer" }
   ]
 }

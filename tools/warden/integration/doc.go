@@ -11,5 +11,5 @@
 //     processtest.Result.
 //
 // The harness is untagged, so the check's build compiles it; the suite files
-// carry the integration tag.
+// have the integration tag.
 package integration

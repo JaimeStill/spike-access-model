@@ -2,8 +2,9 @@
 //
 // The package exports:
 //
-//   - [Commands], which builds the document command: list, get, create, and
-//     rename, one for each route under /api/documents
+//   - [Commands], which builds the document command: list, get, create,
+//     rename, and label list, add, and remove, one for each route under
+//     /api/documents
 //   - [CreateDocument] and [RenameDocument], the bodies create and rename
 //     send
 package document

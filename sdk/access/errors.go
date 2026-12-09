@@ -18,8 +18,8 @@ var (
 	// other resources, or is the resource itself.
 	ErrParentRefused = errors.New("the parent does not exist or can't contain other resources")
 
-	// ErrSubjectMissing reports a grant to, or a membership of, a subject
-	// that does not exist.
+	// ErrSubjectMissing reports a grant to, a membership of, or a label
+	// given to a subject that does not exist.
 	ErrSubjectMissing = errors.New("the subject does not exist")
 
 	// ErrRoleMissing reports a grant of a role that does not exist.
@@ -33,8 +33,35 @@ var (
 	// itself, directly or through other groups.
 	ErrCycleRefused = errors.New("the membership would make a group contain itself")
 
-	// ErrResourceMissing reports a grant on a resource that does not exist.
+	// ErrResourceMissing reports a grant on, or a label put on, a resource
+	// that does not exist.
 	ErrResourceMissing = errors.New("the resource does not exist")
+
+	// ErrModeRefused reports a label set whose mode is neither [All] nor
+	// [Any].
+	ErrModeRefused = errors.New("the label set's mode is neither all nor any")
+
+	// ErrLabelSetMissing reports a label in a set that does not exist.
+	ErrLabelSetMissing = errors.New("the label set does not exist")
+
+	// ErrLabelMissing reports a label, given to a subject or put on a
+	// resource, that does not exist.
+	ErrLabelMissing = errors.New("the label does not exist")
+
+	// ErrLabelSetExists reports a label set whose name another already has.
+	ErrLabelSetExists = errors.New("a label set with that name already exists")
+
+	// ErrLabelExists reports a label whose name another already has, in
+	// any set.
+	ErrLabelExists = errors.New("a label with that name already exists")
+
+	// ErrSubjectLabelExists reports a label given to a subject that
+	// already holds it.
+	ErrSubjectLabelExists = errors.New("the subject already holds the label")
+
+	// ErrResourceLabelExists reports a label put on a resource that
+	// already includes it.
+	ErrResourceLabelExists = errors.New("the resource already includes the label")
 )
 
 var refusals = map[string]error{
@@ -49,6 +76,16 @@ var refusals = map[string]error{
 	"access_fk_grant_resource":           ErrResourceMissing,
 	"access_fk_membership_group":         ErrGroupRefused,
 	"access_fk_membership_member":        ErrSubjectMissing,
+	"access_pk_label_set":                ErrLabelSetExists,
+	"access_cc_label_set_mode":           ErrModeRefused,
+	"access_pk_label":                    ErrLabelExists,
+	"access_fk_label_set":                ErrLabelSetMissing,
+	"access_pk_subject_label":            ErrSubjectLabelExists,
+	"access_fk_subject_label_subject":    ErrSubjectMissing,
+	"access_fk_subject_label_label":      ErrLabelMissing,
+	"access_pk_resource_label":           ErrResourceLabelExists,
+	"access_fk_resource_label_resource":  ErrResourceMissing,
+	"access_fk_resource_label_label":     ErrLabelMissing,
 }
 
 func classify(err error) error {

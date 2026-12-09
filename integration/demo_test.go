@@ -4,12 +4,14 @@ package integration_test
 
 import (
 	"cmp"
+	"net/http"
 	"reflect"
 	"slices"
 	"testing"
 	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/spike-access-model/integration"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
@@ -30,6 +32,7 @@ const (
 	frank            = "5eed0001-0000-4000-8000-000000000011"
 	grace            = "5eed0001-0000-4000-8000-000000000012"
 	backupAgent      = "5eed0001-0000-4000-8000-000000000013"
+	hana             = "5eed0001-0000-4000-8000-000000000014"
 
 	northwind   = "5eed0002-0000-4000-8000-000000000001"
 	engineering = "5eed0002-0000-4000-8000-000000000002"
@@ -179,6 +182,8 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 	allDocuments := []string{handbook, roadmap, runbook, backupPlan, budget, payroll}
 	underEngineering := []string{engineering, platform, storage}
 	inEngineering := []string{roadmap, runbook, backupPlan}
+	unlabeled := []string{handbook, roadmap, backupPlan, budget}
+	notPayroll := []string{handbook, roadmap, runbook, backupPlan, budget}
 	onCallReach := reach{renames: []string{backupPlan}, documentsIn: []string{storage}}
 
 	callers := map[string]struct {
@@ -192,16 +197,18 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 			reach{renames: inEngineering, documentsIn: underEngineering},
 		},
 		"Bob, reader of a document": {bob, []string{"human"}, nil, []string{budget}, reach{}},
-		"Carol, operator of the whole service": {
-			carol, []string{"human"}, allUnits, allDocuments,
-			reach{allDocuments, allUnits, allUnits, true},
+		"Carol, operator of the whole service, short of hr": {
+			carol, []string{"human"}, allUnits, notPayroll,
+			reach{notPayroll, allUnits, allUnits, true},
 		},
-		"Dave, whose grants overlap": {
-			dave, []string{"human"}, allUnits, allDocuments,
-			reach{renames: []string{runbook, backupPlan}, documentsIn: []string{platform, storage}},
+		"Dave, whose grants overlap, holding no label": {
+			dave, []string{"human"}, allUnits, unlabeled,
+			reach{renames: []string{backupPlan}, documentsIn: []string{platform, storage}},
 		},
-		"Erin, who holds no grant":                   {erin, []string{"human"}, nil, nil, reach{}},
-		"the Finance reporter, a machine and reader": {reporter, []string{"machine"}, []string{finance}, []string{budget, payroll}, reach{}},
+		"Erin, who holds no grant": {erin, []string{"human"}, nil, nil, reach{}},
+		"the Finance reporter, a machine and reader holding finance alone": {
+			reporter, []string{"machine"}, []string{finance}, []string{budget}, reach{},
+		},
 		"Frank, on call, two deep under a diamond": {
 			frank, []string{"human"}, []string{engineering, platform, storage, finance}, allDocuments, onCallReach,
 		},
@@ -212,8 +219,9 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 		"the On call group itself": {
 			onCall, []string{"group"}, []string{engineering, platform, storage, finance}, allDocuments, onCallReach,
 		},
-		"the Staff group itself": {staff, []string{"group"}, nil, []string{handbook}, reach{}},
-		"an ID with no subject":  {uuid.New().String(), nil, nil, nil, reach{}},
+		"the Staff group itself":  {staff, []string{"group"}, nil, []string{handbook}, reach{}},
+		"Hana, labeler of a unit": {hana, []string{"human"}, []string{finance}, []string{budget, payroll}, reach{}},
+		"an ID with no subject":   {uuid.New().String(), nil, nil, nil, reach{}},
 	}
 	eachForm(t, func(t *testing.T, form access.Form) {
 		for name, tc := range callers {
@@ -228,7 +236,7 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 
 				w.as(carol)
 				assertPages(t, w, units, "unit", "list", "--sort", "id")
-				assertPages(t, w, documents, "document", "list", "--sort", "id")
+				assertPages(t, w, only(documents, func(d titled) bool { return d.ID != payroll }), "document", "list", "--sort", "id")
 				if got := stored(t, w.db, everyColumn)["access_grant"]; !slices.Equal(got, grants) {
 					t.Errorf("grants = %v, want them unchanged from %v", got, grants)
 				}
@@ -273,9 +281,9 @@ func TestDemo_ACursorContinuesUnderItsSendersScope(t *testing.T) {
 		want   []titled
 		total  *int
 	}{
-		"Carol, who it was issued to": {carol, demoDocuments[1:], new(6)},
+		"Carol, who it was issued to": {carol, demoDocuments[1:5], new(5)},
 		"Alice":                       {alice, demoDocuments[1:4], new(3)},
-		"the Finance reporter":        {reporter, demoDocuments[4:], new(2)},
+		"the Finance reporter":        {reporter, demoDocuments[4:5], new(1)},
 		"Erin":                        {erin, []titled{}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -285,4 +293,60 @@ func TestDemo_ACursorContinuesUnderItsSendersScope(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDemo_LabelsDecideWhoReadsPayrollAndTheRunbook(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		c := openDemoUnder(t, form).service.Client()
+		for document, readers := range map[string]map[string]bool{
+			payroll: {carol: false, dave: false, reporter: false, grace: true, frank: true, hana: true},
+			runbook: {dave: false, alice: true, carol: true, frank: true, backupAgent: true},
+		} {
+			for caller, reads := range readers {
+				r := c.Get(t, "/api/documents/"+document, as(caller))
+				if reads {
+					r.Expect(t, http.StatusOK)
+				} else {
+					_ = r.Problem(t, http.StatusNotFound)
+				}
+			}
+		}
+
+		for caller, tc := range map[string]struct {
+			document string
+			want     []label
+		}{
+			hana:  {payroll, []label{{"finance", "compartment", "all"}, {"hr", "compartment", "all"}}},
+			alice: {runbook, []label{{"amer", "region", "any"}, {"emea", "region", "any"}}},
+		} {
+			if got := webtest.Decode[[]label](t, c.Get(t, "/api/documents/"+tc.document+"/labels", as(caller)), http.StatusOK); !slices.Equal(got, tc.want) {
+				t.Errorf("labels of %s as %s = %+v, want %+v", tc.document, caller, got, tc.want)
+			}
+		}
+	})
+}
+
+func TestDemo_HanaLabelsOnlyWhatHerGrantAndLabelsReach(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		c := openDemoUnder(t, form).service.Client()
+		c.Put(t, labelPath(budget, "hr"), nil, as(hana)).Expect(t, http.StatusNoContent)
+		c.Put(t, labelPath(budget, "finance"), nil, as(hana)).Expect(t, http.StatusNoContent)
+		c.Get(t, "/api/documents/"+budget, as(hana)).Expect(t, http.StatusOK)
+		_ = c.Get(t, "/api/documents/"+budget, as(reporter)).Problem(t, http.StatusNotFound)
+		if p := c.Put(t, labelPath(budget, "hr"), nil, as(hana)).Problem(t, http.StatusConflict); p.Detail != "the document already includes the label" {
+			t.Errorf("a second add: detail = %q, want the label included", p.Detail)
+		}
+		c.Delete(t, labelPath(payroll, "hr"), as(hana)).Expect(t, http.StatusNoContent)
+		if p := c.Delete(t, labelPath(payroll, "hr"), as(hana)).Problem(t, http.StatusConflict); p.Detail != "the document does not include the label" {
+			t.Errorf("a second removal: detail = %q, want the label not included", p.Detail)
+		}
+		c.Get(t, "/api/documents/"+payroll, as(reporter)).Expect(t, http.StatusOK)
+		_ = c.Put(t, labelPath(payroll, "finance"), nil, as(alice)).Problem(t, http.StatusNotFound)
+		_ = c.Delete(t, labelPath(payroll, "hr"), as(alice)).Problem(t, http.StatusNotFound)
+
+		for _, document := range []string{runbook, handbook} {
+			_ = c.Put(t, labelPath(document, "hr"), nil, as(hana)).Problem(t, http.StatusNotFound)
+		}
+		_ = c.Put(t, "/api/documents/"+payroll, map[string]any{"title": "Refused"}, as(hana), webtest.IfMatch(1)).Problem(t, http.StatusNotFound)
+	})
 }

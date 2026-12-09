@@ -11,7 +11,7 @@ import (
 )
 
 // Header is the request header that holds the caller's ID, one UUID. It is
-// also the scheme of the WWW-Authenticate challenge a 401 carries, which
+// also the scheme of the WWW-Authenticate challenge a 401 sends, which
 // RFC 9110 section 15.5.2 requires.
 const Header = "Dev-Subject"
 
@@ -40,7 +40,7 @@ func From(ctx context.Context) (Subject, error) {
 // with a 401 problem and reaches nothing behind the middleware. For every
 // other request, Require logs an info record, "caller", with the ID in
 // canonical form as subject and the request's correlation ID as request_id,
-// the attribute the request's own record carries, and passes the caller to
+// the attribute the request's own record holds, and passes the caller to
 // the handler, which reads it with [From]. It panics on a nil logger.
 func Require(logger *slog.Logger) web.Middleware {
 	ew := web.NewErrorWriter(logger)

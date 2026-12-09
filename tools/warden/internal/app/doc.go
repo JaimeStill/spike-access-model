@@ -12,7 +12,7 @@
 //     over the client, with one root.Add call per domain. The domains have
 //     no nodes of their own;
 //   - version.go: the version command, which declares no nodes and prints
-//     the main module's version, or (devel) when the binary carries none, as
+//     the main module's version, or (devel) when the binary has none, as
 //     under go test.
 //
 // envPrefix, in infrastructure.go, is the single constant every WARDEN_

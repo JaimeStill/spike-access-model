@@ -1,13 +1,14 @@
 # spike-access-model
 
-This spike tests whether authorization evaluated as SQL, in a service's own database, can carry
+This spike tests whether authorization evaluated as SQL, in a service's own database, can support
 document sharing with no relationship store. [context/README.md](context/README.md) has the question
 and the evidence it needs.
 
 The service stores organization units, which nest, and documents, each in one unit. `warden` is the
 command-line client for its API. Every API request names its caller by UUID. Lists, their totals,
 and single reads show only what the caller's grants let it read, and a create or a rename needs a
-grant that allows it. Creating something gives its creator no grant.
+grant that allows it. A document's labels block a caller that doesn't hold the labels they require,
+whatever its grants. Creating something gives its creator no grant.
 
 ## Run it
 
@@ -22,8 +23,8 @@ mise run serve
 ```
 
 `mise run serve` uses the local configuration, whose `admin.seed` setting adds the `demo` data at
-every start: the units, documents, people, machines, groups, memberships, and grants in
-`data/seeds/demo.json`. Rows that already exist stay as they are.
+every start: the units, documents, people, machines, groups, memberships, grants, label sets, and
+labels in `data/seeds/demo.json`. Rows that already exist stay as they are.
 
 The `access.form` setting chooses how the service follows groups nested in groups: `recursive`, the
 default, walks the memberships with a recursive query, and `closure` reads a table of groups within
@@ -45,10 +46,12 @@ reporter=5eed0001-0000-4000-8000-000000000006
 frank=5eed0001-0000-4000-8000-000000000011
 grace=5eed0001-0000-4000-8000-000000000012
 backup=5eed0001-0000-4000-8000-000000000013
+hana=5eed0001-0000-4000-8000-000000000014
 ```
 
 Each grant gives its caller a role. A reader reads units and documents, an editor also creates and
-renames documents, and an operator also creates units. A grant on a unit covers the unit and
+renames documents, and an operator also creates units and changes documents' labels. A labeler reads
+units and documents and changes documents' labels. A grant on a unit covers the unit and
 everything beneath it. A grant to a group covers its members, and the members of any group inside
 it:
 
@@ -63,6 +66,7 @@ it:
 | Frank | none of his own; a member of the group On call |
 | Grace | none of her own; a member of the group Finance staff |
 | Backup agent, a machine | none of its own; a member of the group Engineering staff |
+| Hana | labeler on the unit Finance |
 
 The groups nest two deep. On call is in both Engineering staff and Finance staff, which are both in
 Staff:
@@ -74,27 +78,44 @@ Staff:
 | Finance staff | reader on the unit Finance | On call, Grace |
 | On call | editor on the unit Storage | Frank |
 
+Two documents include labels. Payroll includes `hr` and `finance`, from the set `compartment`, whose
+mode is `all`, so a reader needs both. Runbook includes `emea` and `amer`, from the set `region`,
+whose mode is `any`, so a reader needs one. A caller holds its own labels and those of every group
+that contains it:
+
+| Holder | Labels |
+|---|---|
+| Finance staff, a group | `hr`, `finance` |
+| Engineering staff, a group | `emea` |
+| Alice, Carol | `amer` |
+| Finance reporter, a machine | `finance` |
+| Hana | `hr`, `finance` |
+
 ### The same list, by caller
 
 ```sh
-for caller in $alice $bob $carol $dave $erin $reporter $frank $grace $backup; do
+for caller in $alice $bob $carol $dave $erin $reporter $frank $grace $backup $hana; do
   bin/warden document list --as "$caller" | jq -c '[.total, .items[].title]'
 done
 ```
 
 Each line is one caller's total, then the titles. Dave's grants overlap, and Frank reaches Staff's
-grant through both of On call's groups. Each document still appears and counts once:
+grant through both of On call's groups. Each document still appears and counts once. Labels block
+Payroll from Carol, Dave, and the Finance reporter, and Runbook from Dave, although their grants
+reach those documents. Frank, Grace, and Hana read Payroll because they hold `hr` and `finance`,
+Frank and Grace through Finance staff and Hana as her own:
 
 ```text
 [3,"Roadmap","Runbook","Backup plan"]
 [1,"Budget"]
-[6,"Handbook","Roadmap","Runbook","Backup plan","Budget","Payroll"]
-[6,"Handbook","Roadmap","Runbook","Backup plan","Budget","Payroll"]
+[5,"Handbook","Roadmap","Runbook","Backup plan","Budget"]
+[4,"Handbook","Roadmap","Backup plan","Budget"]
 [0]
-[2,"Budget","Payroll"]
+[1,"Budget"]
 [6,"Handbook","Roadmap","Runbook","Backup plan","Budget","Payroll"]
 [3,"Handbook","Budget","Payroll"]
 [4,"Handbook","Roadmap","Runbook","Backup plan"]
+[2,"Budget","Payroll"]
 ```
 
 A page's `next` is the cursor that `--cursor` takes to read the following page. A cursor gives its
@@ -193,8 +214,9 @@ bin/warden unit create --name Contoso --as "$carol"
 
 `bin/warden --help` lists the commands. The service's terminal shows a `caller` record for each
 request `warden` sends. [One predicate decides](docs/one-predicate.md) explains how the service
-reaches these answers and what proves them, and [Nested groups](docs/nested-groups.md) does the same
-for groups.
+reaches these answers and what proves them, [Nested groups](docs/nested-groups.md) does the same for
+groups, and [Label sets](docs/label-sets.md) does the same for labels, with Hana changing Payroll's
+labels.
 
 ### Clean up
 

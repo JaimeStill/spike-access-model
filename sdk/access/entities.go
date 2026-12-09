@@ -44,3 +44,40 @@ type Membership struct {
 	GroupID  uuid.UUID
 	MemberID uuid.UUID
 }
+
+// Mode says what a resource's labels from one set ask of a subject.
+type Mode string
+
+const (
+	// All asks a subject to hold every label the resource includes from the
+	// set.
+	All Mode = "all"
+	// Any asks a subject to hold at least one label the resource includes
+	// from the set.
+	Any Mode = "any"
+)
+
+// LabelSet names a set of labels and its [Mode].
+type LabelSet struct {
+	Name string
+	Mode Mode
+}
+
+// Label is one label, named uniquely across sets, in the set Set names.
+type Label struct {
+	Name string
+	Set  string
+}
+
+// SubjectLabel gives one subject one label, which every member it holds
+// for at any depth holds too.
+type SubjectLabel struct {
+	SubjectID uuid.UUID
+	Label     string
+}
+
+// ResourceLabel puts one label on one resource, and on nothing beneath it.
+type ResourceLabel struct {
+	ResourceID uuid.UUID
+	Label      string
+}

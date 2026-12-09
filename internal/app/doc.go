@@ -57,6 +57,6 @@
 // It is ready only once all pass. The service mounts no /admin route.
 //
 // The middleware stack runs RequestID ahead of RequestLogger, so a request's
-// record carries its ID, and Recoverer inside both, so a handler's panic is
+// record holds its ID, and Recoverer inside both, so a handler's panic is
 // logged as the 500 it becomes.
 package app

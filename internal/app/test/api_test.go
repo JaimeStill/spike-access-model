@@ -49,6 +49,9 @@ func TestAPI_EveryRequestNeedsACaller(t *testing.T) {
 		{"GET", "/api/documents/" + subject},
 		{"PUT", "/api/documents/" + subject},
 		{"DELETE", "/api/documents/" + subject},
+		{"GET", "/api/documents/" + subject + "/labels"},
+		{"PUT", "/api/documents/" + subject + "/labels/hr"},
+		{"DELETE", "/api/documents/" + subject + "/labels/hr"},
 		{"GET", "/api/nothing"},
 		{"GET", "/api"},
 	} {
@@ -91,7 +94,7 @@ func TestAPI_CallerIsLoggedWithTheRequestID(t *testing.T) {
 	}
 	id := rec.Header().Get(mw.RequestIDHeader)
 	if id == "" {
-		t.Fatal("the response carries no request ID")
+		t.Fatal("the response has no request ID")
 	}
 	for _, record := range []string{
 		`msg=caller subject=` + subject + ` request_id=` + id,

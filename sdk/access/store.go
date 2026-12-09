@@ -13,27 +13,53 @@ import (
 //go:embed statements/*.sql
 var statementFiles embed.FS
 
-// Store adds subjects, resources, and grants, and adds and removes
+// Store adds subjects, resources, grants, label sets, labels, and the
+// labels subjects hold and resources include, and adds and removes
 // memberships, keeping the group closure current in either [Form]. It
 // checks no authority: the caller decides who may add what. It holds no
 // session; each method runs in the transaction it is given, so its rows
 // commit or roll back with the caller's own. A refusal the database raises
-// aborts that transaction; [ErrCycleRefused], found before any write,
-// leaves it usable.
+// aborts that transaction; [ErrCycleRefused], and the label methods'
+// refusals, which their checks find before any write, leave it usable.
 type Store struct {
-	stmts            *query.Statements
-	addSubject       query.Statement
-	addGroupClosure  query.Statement
-	addResource      query.Statement
-	addAncestors     query.Statement
-	addGrant         query.Statement
-	addMembership    query.Statement
-	removeMembership query.Statement
-	lockNesting      query.Statement
-	linkNesting      query.Statement
-	unlinkNesting    query.Statement
-	relinkNesting    query.Statement
-	closesCycle      query.Rows[bool]
+	stmts              *query.Statements
+	addSubject         query.Statement
+	addGroupClosure    query.Statement
+	addResource        query.Statement
+	addAncestors       query.Statement
+	addGrant           query.Statement
+	addMembership      query.Statement
+	removeMembership   query.Statement
+	lockNesting        query.Statement
+	linkNesting        query.Statement
+	unlinkNesting      query.Statement
+	relinkNesting      query.Statement
+	closesCycle        query.Rows[bool]
+	labelSetState      query.Rows[bool]
+	addLabelSet        query.Statement
+	labelState         query.Rows[labelState]
+	addLabel           query.Statement
+	subjectLabelState  query.Rows[subjectLabelState]
+	addSubjectLabel    query.Statement
+	resourceLabelState query.Rows[resourceLabelState]
+	addResourceLabel   query.Statement
+}
+
+type labelState struct {
+	SetKnown bool `db:"set_known"`
+	Taken    bool `db:"taken"`
+}
+
+type subjectLabelState struct {
+	SubjectKnown bool `db:"subject_known"`
+	LabelKnown   bool `db:"label_known"`
+	Held         bool `db:"held"`
+}
+
+type resourceLabelState struct {
+	ResourceKnown bool `db:"resource_known"`
+	LabelKnown    bool `db:"label_known"`
+	Included      bool `db:"included"`
 }
 
 var cycleChecks = map[Form]string{Recursive: "closes_cycle", Closure: "closes_cycle_in_closure"}
@@ -48,19 +74,27 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 	}
 	stmts := query.MustCatalog().MustCompile(statementFiles, "statements", dialect)
 	return &Store{
-		stmts:            stmts,
-		addSubject:       stmts.Statement("add_subject"),
-		addGroupClosure:  stmts.Statement("add_group_closure"),
-		addResource:      stmts.Statement("add_resource"),
-		addAncestors:     stmts.Statement("add_ancestors"),
-		addGrant:         stmts.Statement("add_grant"),
-		addMembership:    stmts.Statement("add_membership"),
-		removeMembership: stmts.Statement("remove_membership"),
-		lockNesting:      stmts.Statement("lock_nesting"),
-		linkNesting:      stmts.Statement("link_nesting"),
-		unlinkNesting:    stmts.Statement("unlink_nesting"),
-		relinkNesting:    stmts.Statement("relink_nesting"),
-		closesCycle:      stmts.Statement(cycleCheck).Scan(query.Scalar[bool]),
+		stmts:              stmts,
+		addSubject:         stmts.Statement("add_subject"),
+		addGroupClosure:    stmts.Statement("add_group_closure"),
+		addResource:        stmts.Statement("add_resource"),
+		addAncestors:       stmts.Statement("add_ancestors"),
+		addGrant:           stmts.Statement("add_grant"),
+		addMembership:      stmts.Statement("add_membership"),
+		removeMembership:   stmts.Statement("remove_membership"),
+		lockNesting:        stmts.Statement("lock_nesting"),
+		linkNesting:        stmts.Statement("link_nesting"),
+		unlinkNesting:      stmts.Statement("unlink_nesting"),
+		relinkNesting:      stmts.Statement("relink_nesting"),
+		closesCycle:        stmts.Statement(cycleCheck).Scan(query.Scalar[bool]),
+		labelSetState:      stmts.Statement("label_set_state").Scan(query.Scalar[bool]),
+		addLabelSet:        stmts.Statement("add_label_set"),
+		labelState:         stmts.Statement("label_state").Scan(query.Scanner[labelState]()),
+		addLabel:           stmts.Statement("add_label"),
+		subjectLabelState:  stmts.Statement("subject_label_state").Scan(query.Scanner[subjectLabelState]()),
+		addSubjectLabel:    stmts.Statement("add_subject_label"),
+		resourceLabelState: stmts.Statement("resource_label_state").Scan(query.Scanner[resourceLabelState]()),
+		addResourceLabel:   stmts.Statement("add_resource_label"),
 	}
 }
 
@@ -180,6 +214,102 @@ func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership 
 	}
 	_, err = s.relinkNesting.Exec(ctx, tx, args)
 	return err
+}
+
+// AddLabelSet adds a label set. It validates before it writes: a mode
+// other than [All] or [Any] is [ErrModeRefused], found before any
+// statement, and then a name another set already has is
+// [ErrLabelSetExists]; either refusal writes nothing and leaves the
+// transaction usable. A set another transaction adds between the check
+// and the write is refused by the database, which aborts the transaction.
+func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) error {
+	if set.Mode != All && set.Mode != Any {
+		return ErrModeRefused
+	}
+	taken, err := s.labelSetState.One(ctx, tx, query.Args{"name": set.Name})
+	switch {
+	case err != nil:
+		return err
+	case taken:
+		return ErrLabelSetExists
+	}
+	_, err = s.addLabelSet.Exec(ctx, tx, query.Args{"name": set.Name, "mode": string(set.Mode)})
+	return classify(err)
+}
+
+// AddLabel adds a label to a set. It validates before it writes, the
+// reference first: a set that does not exist is [ErrLabelSetMissing],
+// even when a label of the same name exists, and then a name another
+// label already has, in any set, is [ErrLabelExists]; either refusal
+// writes nothing and leaves the transaction usable. A row another
+// transaction changes between the check and the write is refused by the
+// database, which aborts the transaction.
+func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error {
+	args := query.Args{"name": label.Name, "set_name": label.Set}
+	state, err := s.labelState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.SetKnown:
+		return ErrLabelSetMissing
+	case state.Taken:
+		return ErrLabelExists
+	}
+	_, err = s.addLabel.Exec(ctx, tx, args)
+	return classify(err)
+}
+
+// AddSubjectLabel gives a label to a person, a machine, or a group. The
+// subject, and every member it holds for at any depth, holds the label
+// from the next statement that reads it. It validates before it writes,
+// the references first: a subject that does not exist is
+// [ErrSubjectMissing], then a label that does not exist is
+// [ErrLabelMissing], and then a label the subject already holds is
+// [ErrSubjectLabelExists]; each refusal writes nothing and leaves the
+// transaction usable. A row another transaction changes between the check
+// and the write is refused by the database, which aborts the transaction.
+func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label SubjectLabel) error {
+	args := query.Args{"subject_id": label.SubjectID.String(), "label": label.Label}
+	state, err := s.subjectLabelState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.SubjectKnown:
+		return ErrSubjectMissing
+	case !state.LabelKnown:
+		return ErrLabelMissing
+	case state.Held:
+		return ErrSubjectLabelExists
+	}
+	_, err = s.addSubjectLabel.Exec(ctx, tx, args)
+	return classify(err)
+}
+
+// AddResourceLabel puts a label on a resource. From the next statement
+// that reads it, the scope pattern selects the resource only for a subject
+// that passes the label's set, and selects what lies beneath the resource
+// as before. It validates before it writes, the references first: a
+// resource that does not exist is [ErrResourceMissing], then a label that
+// does not exist is [ErrLabelMissing], and then a label the resource
+// already includes is [ErrResourceLabelExists]; each refusal writes nothing
+// and leaves the transaction usable. A row another transaction changes
+// between the check and the write is refused by the database, which aborts
+// the transaction.
+func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label ResourceLabel) error {
+	args := query.Args{"resource_id": label.ResourceID.String(), "label": label.Label}
+	state, err := s.resourceLabelState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.ResourceKnown:
+		return ErrResourceMissing
+	case !state.LabelKnown:
+		return ErrLabelMissing
+	case state.Included:
+		return ErrResourceLabelExists
+	}
+	_, err = s.addResourceLabel.Exec(ctx, tx, args)
+	return classify(err)
 }
 
 func (s *Store) lock(ctx context.Context, tx *sqlate.Tx, membership Membership) (bool, error) {
