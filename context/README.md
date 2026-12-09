@@ -28,7 +28,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 1. One predicate decides unit, document, and service-wide grants, for people and machines, on lists,
    totals, single reads, and commands: [One predicate decides](../docs/one-predicate.md).
 2. Nested groups work through a recursive query and a closure table, compared on reads and on
-   membership changes.
+   membership changes: [Nested groups](../docs/nested-groups.md). The cost comparison waits for the
+   `measurement` task.
 3. Labels block a reader despite any grant, in `all` and `any` sets.
 4. Share and revoke are authorized, and take effect on the next read.
 5. Every page and total matches an expected result computed independently of the SQL.
@@ -43,7 +44,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 
 - **access** (built): [`sdk/access`](../sdk/access/), the subjects, resources, roles, grants, and
   the scope predicate, with its own migration set
-- **groups** (planned): nested groups that hold grants, in `sdk/access` and its predicate
+- **groups** (built): nested groups that hold grants, in [`sdk/access`](../sdk/access/) and its
+  predicate, in a recursive form and a closure form that the service's `access.form` setting
+  chooses
 - **labels** (planned): label sets that block a reader despite a grant, in `sdk/access` and its
   predicate
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents

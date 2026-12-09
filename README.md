@@ -22,8 +22,14 @@ mise run serve
 ```
 
 `mise run serve` uses the local configuration, whose `admin.seed` setting adds the `demo` data at
-every start: the units, documents, people, machine, and grants in `data/seeds/demo.json`. Rows that
-already exist stay as they are.
+every start: the units, documents, people, machines, groups, memberships, and grants in
+`data/seeds/demo.json`. Rows that already exist stay as they are.
+
+The `access.form` setting chooses how the service follows groups nested in groups: `recursive`, the
+default, walks the memberships with a recursive query, and `closure` reads a table of groups within
+groups. `APP_ACCESS_FORM` overrides it, as in `APP_ACCESS_FORM=closure mise run serve`. Any other
+value stops the service at startup. Both forms read the same database and give the same answers, so
+you can switch between starts. [Nested groups](docs/nested-groups.md) explains both.
 
 In a second terminal, also at the root, build `warden` and set a variable to each caller's ID. The
 `--as` flag names a command's caller:
@@ -36,11 +42,15 @@ carol=5eed0001-0000-4000-8000-000000000003
 dave=5eed0001-0000-4000-8000-000000000004
 erin=5eed0001-0000-4000-8000-000000000005
 reporter=5eed0001-0000-4000-8000-000000000006
+frank=5eed0001-0000-4000-8000-000000000011
+grace=5eed0001-0000-4000-8000-000000000012
+backup=5eed0001-0000-4000-8000-000000000013
 ```
 
 Each grant gives its caller a role. A reader reads units and documents, an editor also creates and
 renames documents, and an operator also creates units. A grant on a unit covers the unit and
-everything beneath it:
+everything beneath it. A grant to a group covers its members, and the members of any group inside
+it:
 
 | Caller | Grants |
 |---|---|
@@ -50,17 +60,30 @@ everything beneath it:
 | Dave | reader on the root unit Northwind, editor on the unit Platform, reader on the document Runbook |
 | Erin | none |
 | Finance reporter, a machine | reader on the unit Finance |
+| Frank | none of his own; a member of the group On call |
+| Grace | none of her own; a member of the group Finance staff |
+| Backup agent, a machine | none of its own; a member of the group Engineering staff |
+
+The groups nest two deep. On call is in both Engineering staff and Finance staff, which are both in
+Staff:
+
+| Group | Grants | Members |
+|---|---|---|
+| Staff | reader on the document Handbook | Engineering staff, Finance staff |
+| Engineering staff | reader on the unit Engineering | On call, Backup agent |
+| Finance staff | reader on the unit Finance | On call, Grace |
+| On call | editor on the unit Storage | Frank |
 
 ### The same list, by caller
 
 ```sh
-for caller in $alice $bob $carol $dave $erin $reporter; do
+for caller in $alice $bob $carol $dave $erin $reporter $frank $grace $backup; do
   bin/warden document list --as "$caller" | jq -c '[.total, .items[].title]'
 done
 ```
 
-Each line is one caller's total, then the titles. Dave's grants overlap, and each document still
-appears and counts once:
+Each line is one caller's total, then the titles. Dave's grants overlap, and Frank reaches Staff's
+grant through both of On call's groups, and each document still appears and counts once:
 
 ```text
 [3,"Roadmap","Runbook","Backup plan"]
@@ -69,6 +92,9 @@ appears and counts once:
 [6,"Handbook","Roadmap","Runbook","Backup plan","Budget","Payroll"]
 [0]
 [2,"Budget","Payroll"]
+[6,"Handbook","Roadmap","Runbook","Backup plan","Budget","Payroll"]
+[3,"Handbook","Budget","Payroll"]
+[4,"Handbook","Roadmap","Runbook","Backup plan"]
 ```
 
 A page's `next` is the cursor that `--cursor` takes to read the following page. A cursor gives its
@@ -79,6 +105,39 @@ own total:
 next=$(bin/warden document list --size 1 --as "$carol" | jq -r .next)
 bin/warden document list --cursor "$next" --as "$carol" | jq -c '[.total, .items[].title]'
 bin/warden document list --cursor "$next" --as "$reporter" | jq -c '[.total, .items[].title]'
+```
+
+### Frank under each form
+
+Frank holds no grant of his own. Through On call he may rename Backup plan, in Storage, and through
+Engineering staff the Backup agent reads the new title. Under the default form:
+
+```sh
+backup_plan=5eed0003-0000-4000-8000-000000000004
+bin/warden unit list --as "$frank" | jq -c '[.total, .items[].name]'
+bin/warden document rename "$backup_plan" --version 1 --title "Backup plan, recursive" --as "$frank"
+bin/warden document get "$backup_plan" --as "$backup" | jq -c '[.title, .version]'
+```
+
+```text
+[4,"Engineering","Platform","Storage","Finance"]
+renamed document 5eed0003-0000-4000-8000-000000000004, now at version 2
+["Backup plan, recursive",2]
+```
+
+Stop the service with Ctrl+C, start it with `APP_ACCESS_FORM=closure mise run serve`, and run the
+same commands from version 2:
+
+```sh
+bin/warden unit list --as "$frank" | jq -c '[.total, .items[].name]'
+bin/warden document rename "$backup_plan" --version 2 --title "Backup plan, closure" --as "$frank"
+bin/warden document get "$backup_plan" --as "$backup" | jq -c '[.title, .version]'
+```
+
+```text
+[4,"Engineering","Platform","Storage","Finance"]
+renamed document 5eed0003-0000-4000-8000-000000000004, now at version 3
+["Backup plan, closure",3]
 ```
 
 ### What a refusal looks like
@@ -134,7 +193,8 @@ bin/warden unit create --name Contoso --as "$carol"
 
 `bin/warden --help` lists the commands. The service's terminal shows a `caller` record for each
 request `warden` sends. [One predicate decides](docs/one-predicate.md) explains how the service
-reaches these answers and what proves them.
+reaches these answers and what proves them, and [Nested groups](docs/nested-groups.md) does the same
+for groups.
 
 ### Clean up
 

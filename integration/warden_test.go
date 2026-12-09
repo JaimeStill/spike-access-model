@@ -19,6 +19,7 @@ import (
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 
 	"github.com/JaimeStill/spike-access-model/integration"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 type terminal struct {
@@ -218,4 +219,47 @@ func TestWarden_SendsNothingWithoutACaller(t *testing.T) {
 		t.Errorf("units = %+v, want none", p)
 	}
 	w.assertServiceSawOnlyItsCallers(t)
+}
+
+func TestWarden_ActsAsMembersOfNestedGroups(t *testing.T) {
+	units := func(ids ...string) []unit {
+		return only(demoUnits, func(u unit) bool { return slices.Contains(ids, u.ID) })
+	}
+	documents := func(ids ...string) []titled {
+		return only(demoDocuments, func(d titled) bool { return slices.Contains(ids, d.ID) })
+	}
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := openDemoUnder(t, form)
+		for _, tc := range []struct {
+			caller    string
+			units     []unit
+			documents []titled
+			read      string
+		}{
+			{frank, units(engineering, platform, storage, finance), demoDocuments, handbook},
+			{grace, units(finance), documents(handbook, budget, payroll), payroll},
+			{backupAgent, units(engineering, platform, storage), documents(handbook, roadmap, runbook, backupPlan), backupPlan},
+		} {
+			w.as(tc.caller)
+			assertPages(t, w, tc.units, "unit", "list", "--sort", "id")
+			assertPages(t, w, tc.documents, "document", "list", "--sort", "id")
+			want := documents(tc.read)[0]
+			if got := printed[titled](t, w.succeed(t, "document", "get", tc.read)); got != want {
+				t.Errorf("document as %s = %+v, want %+v", tc.caller, got, want)
+			}
+		}
+
+		renamed := titled{ID: backupPlan, UnitID: storage, Title: "Backup plan, on call", Version: 2}
+		line := w.as(frank).succeed(t, "document", "rename", backupPlan, "--version", "1", "--title", renamed.Title)
+		if want := "renamed document " + backupPlan + ", now at version 2\n"; line != want {
+			t.Errorf("stdout = %q, want %q", line, want)
+		}
+		if got := printed[titled](t, w.as(backupAgent).succeed(t, "document", "get", backupPlan)); got != renamed {
+			t.Errorf("document as the Backup agent = %+v, want %+v", got, renamed)
+		}
+		w.as(grace).refused(t, documentUnknown, "document", "get", backupPlan)
+		w.refused(t, renameUnknown, "document", "rename", backupPlan, "--version", "2", "--title", "Refused")
+		w.as(backupAgent).refused(t, renameUnknown, "document", "rename", backupPlan, "--version", "2", "--title", "Refused")
+		w.assertServiceSawOnlyItsCallers(t)
+	})
 }
