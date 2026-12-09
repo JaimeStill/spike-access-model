@@ -126,7 +126,7 @@ predicate are evidence for go-auth, not a commitment by it.
 
 ## Progress
 
-slices 4/6 committed · standards — · spec — · editor —
+slices 5/6 committed · standards — · spec — · editor —
 
 ## Decisions
 
