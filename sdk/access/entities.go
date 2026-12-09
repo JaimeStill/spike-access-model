@@ -10,6 +10,8 @@ const (
 	Human Kind = "human"
 	// Machine is a program that acts as itself.
 	Machine Kind = "machine"
+	// Group holds grants for its members.
+	Group Kind = "group"
 )
 
 // Subject is who holds grants, under an ID the caller chooses.
@@ -34,4 +36,11 @@ type Grant struct {
 	SubjectID  uuid.UUID
 	Role       string
 	ResourceID *uuid.UUID
+}
+
+// Membership makes a subject a member of a group, so the member holds what
+// the group's grants give.
+type Membership struct {
+	GroupID  uuid.UUID
+	MemberID uuid.UUID
 }

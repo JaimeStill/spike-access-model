@@ -12,7 +12,8 @@ import (
 //go:embed statements/*.sql
 var statementFiles embed.FS
 
-// Store adds subjects, resources, and grants. It checks no authority: the
+// Store adds subjects, resources, and grants, and adds and removes
+// memberships. It checks no authority: the
 // caller decides who may add what. It holds no session; each method runs in
 // the transaction it is given, so its rows commit or roll back with the
 // caller's own. A refusal aborts that transaction.
@@ -22,6 +23,8 @@ type Store struct {
 	addResource  query.Statement
 	addAncestors query.Statement
 	addGrant     query.Statement
+	addMember    query.Statement
+	removeMember query.Statement
 }
 
 // New compiles the package's statements for dialect. It performs no I/O.
@@ -33,6 +36,8 @@ func New(dialect sqlate.Dialect) *Store {
 		addResource:  stmts.Statement("add_resource"),
 		addAncestors: stmts.Statement("add_ancestors"),
 		addGrant:     stmts.Statement("add_grant"),
+		addMember:    stmts.Statement("add_membership"),
+		removeMember: stmts.Statement("remove_membership"),
 	}
 }
 
@@ -43,7 +48,8 @@ func (s *Store) Verify(ctx context.Context, sess sqlate.Session) error {
 }
 
 // AddSubject adds a subject. An ID already in use is [ErrSubjectExists],
-// and a kind other than [Human] or [Machine] is sqlate.ErrCheckViolation.
+// and a kind other than [Human], [Machine], or [Group] is
+// sqlate.ErrCheckViolation.
 func (s *Store) AddSubject(ctx context.Context, tx *sqlate.Tx, subject Subject) error {
 	_, err := s.addSubject.Exec(ctx, tx, query.Args{"id": subject.ID.String(), "kind": string(subject.Kind)})
 	return classify(err)
@@ -78,6 +84,28 @@ func (s *Store) AddGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error 
 		"resource_id": nullable(grant.ResourceID),
 	})
 	return classify(err)
+}
+
+// AddMembership makes a subject a member of a group; a membership that
+// already exists is left as it is, with no error. A group that does not
+// exist or is not a [Group] is [ErrGroupRefused], and a member that does not
+// exist is [ErrSubjectMissing]. The member holds the group's grants from the
+// next statement that reads them.
+func (s *Store) AddMembership(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
+	_, err := s.addMember.Exec(ctx, tx, membershipArgs(membership))
+	return classify(err)
+}
+
+// RemoveMembership removes a subject from a group; a membership that does
+// not exist changes nothing, with no error. The member stops holding the
+// group's grants from the next statement that reads them.
+func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
+	_, err := s.removeMember.Exec(ctx, tx, membershipArgs(membership))
+	return classify(err)
+}
+
+func membershipArgs(m Membership) query.Args {
+	return query.Args{"group_id": m.GroupID.String(), "member_id": m.MemberID.String()}
 }
 
 func nullable(id *uuid.UUID) any {

@@ -54,7 +54,7 @@ func texts(t *testing.T, db *pgtest.Database, query string) []string {
 func stored(t *testing.T, db *pgtest.Database, columns string) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
-	for _, table := range []string{"unit", "document", "access_subject", "access_resource", "access_resource_closure", "access_grant"} {
+	for _, table := range []string{"unit", "document", "access_subject", "access_membership", "access_resource", "access_resource_closure", "access_grant"} {
 		if rows := texts(t, db, "SELECT ("+columns+")::text FROM "+table+" r ORDER BY 1"); len(rows) > 0 {
 			out[table] = rows
 		}

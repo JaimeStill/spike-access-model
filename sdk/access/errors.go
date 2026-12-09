@@ -24,6 +24,10 @@ var (
 	// ErrRoleMissing reports a grant of a role that does not exist.
 	ErrRoleMissing = errors.New("the role does not exist")
 
+	// ErrGroupRefused reports a membership in a subject that does not exist
+	// or is not a group.
+	ErrGroupRefused = errors.New("the group does not exist or is not a group")
+
 	// ErrResourceMissing reports a grant on a resource that does not exist.
 	ErrResourceMissing = errors.New("the resource does not exist")
 )
@@ -38,6 +42,8 @@ var refusals = map[string]error{
 	"access_fk_grant_subject":            ErrSubjectMissing,
 	"access_fk_grant_role":               ErrRoleMissing,
 	"access_fk_grant_resource":           ErrResourceMissing,
+	"access_fk_membership_group":         ErrGroupRefused,
+	"access_fk_membership_member":        ErrSubjectMissing,
 }
 
 func classify(err error) error {
