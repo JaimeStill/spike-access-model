@@ -17,8 +17,12 @@ names no unit or document. The service has no route that adds or removes them. T
 them through `sdk/access`'s Go functions: `Store.AddLabelSet`, `Store.AddLabel`,
 `Store.AddSubjectLabel`, and `Store.AddResourceLabel`. Each validates before it writes, and refuses,
 with its own error, a row that already exists, a missing set, label, subject, or resource, and a
-mode other than `all` or `any`. A label in a missing set is refused as a missing set, even when a
-label of that name exists. A set of a name in use with a bad mode is refused for its mode. The seed
+mode other than `all` or `any`. `Store.AddLabelSet` checks the mode in Go before any statement, then
+whether the name is in use. The others run one check statement that finds the missing references
+first, then the row that already exists: a missing subject or resource before a missing label, and
+a missing set or label before a row already there. So a label in a missing set is refused as a
+missing set, even when a label of that name exists, and a set of a name in use with a bad mode is
+refused for its mode. A refusal writes nothing and leaves the caller's transaction usable. The seed
 checks each row before it adds it, so a second start adds nothing.
 
 ## The schema it adds
@@ -30,10 +34,11 @@ checks each row before it adds it, so a second start adds nothing.
 | `access_subject_label` | each label a person, a machine, or a group holds (the same migration) |
 | `access_resource_label` | each label on a resource (the same migration) |
 
-The database refuses a name already in use, a held or resource label already there, a mode other
-than `all` or `any`, a label in a set that doesn't exist, and a held or resource label that names a
-missing subject, resource, or label. The primary keys read a
-resource's labels and a subject's labels.
+The constraints back the checks up: the database refuses a name already in use, a held or resource
+label already there, a mode other than `all` or `any`, a label in a set that doesn't exist, and a
+held or resource label that names a missing subject, resource, or label. Only a row another
+transaction changes between a check and its write reaches them, and that refusal aborts the
+caller's transaction. The primary keys read a resource's labels and a subject's labels.
 
 The service's [own migration](../data/migrations/0004_label.up.sql) adds the capability
 `spike.document.label` and the role `labeler`, which holds unit read, document read, and document
@@ -124,7 +129,7 @@ refusals, a change overtaken between its check and its write, and the `400` answ
 | A member holds the labels of every group containing it at any depth; a group as the caller holds its own and its containers' labels, not its members' | `TestScope_PoolsLabelsThroughGroupsNestedAtAnyDepth` in the same file |
 | The two forms select the same resources for callers that hold labels through nested groups | `TestScope_BothFormsAgreeOnLabels` in the same file |
 | Adding a set, a label, a held label, or a resource label that exists is refused with its own error, a label of a name in use in a missing set is refused as a missing set, and a set keeps its first mode | `TestLabels_RefuseWhatAlreadyExists` in the same file |
-| A label in a missing set writes nothing and leaves the transaction usable | `TestLabels_AMissingSetLeavesTheTransactionUsable` in the same file |
+| Every refusal of the four functions, each row that already exists, each missing set, label, subject, or resource, and a bad or absent mode, writes nothing and leaves the transaction usable, with the missing reference refused ahead of the label or row that follows it, under both forms | `TestLabels_EveryRefusalLeavesTheTransactionUsable` in the same file |
 | Each Go function refuses a bad mode or a missing set, label, subject, or resource with its own error, and writes nothing, under both forms | `TestLabels_Refusals` in the same file |
 | The two forms share their parameters and differ only in how they find groups | `TestScope_BothFormsShareTheirParametersAndAllButHowTheyFindGroups` in [`access_test.go`](../sdk/access/test/access_test.go) |
 | The `demo` data's label sets, labels, held labels, resource labels, and Hana's grant are added through `sdk/access` | `TestSeed_TheDemoStateLabelsThroughTheStore` in [`data/test/seed_test.go`](../data/test/seed_test.go) |

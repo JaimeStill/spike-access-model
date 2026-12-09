@@ -91,9 +91,29 @@ func scriptDemo(rec *sqltest.Recorder, grants bool) {
 	if !grants {
 		return
 	}
-	for range demoLabelSets + demoLabels + demoSubjectLabels + demoResourceLabels + demoGrants {
+	for range demoLabelSets {
+		rec.Queue(absent, scalar(false), wrote)
+	}
+	for range demoLabels {
+		rec.Queue(absent, checked("set_known", "taken"), wrote)
+	}
+	for range demoSubjectLabels {
+		rec.Queue(absent, checked("subject_known", "label_known", "held"), wrote)
+	}
+	for range demoResourceLabels {
+		rec.Queue(absent, checked("resource_known", "label_known", "carried"), wrote)
+	}
+	for range demoGrants {
 		rec.Queue(absent, wrote)
 	}
+}
+
+func checked(columns ...string) sqltest.Response {
+	row := make([]driver.Value, len(columns))
+	for i := range columns {
+		row[i] = i < len(columns)-1
+	}
+	return sqltest.Response{Columns: columns, Rows: [][]driver.Value{row}}
 }
 
 func TestSeed_AFailedPartRollsTheStateBack(t *testing.T) {
