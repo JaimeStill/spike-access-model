@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JaimeStill/spike-access-model/internal/config"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 func inDir(t *testing.T, files map[string]string) {
@@ -21,6 +22,7 @@ func inDir(t *testing.T, files map[string]string) {
 	t.Chdir(dir)
 	t.Setenv("APP_ENV", "")
 	t.Setenv("APP_ADMIN_SEED", "")
+	t.Setenv("APP_ACCESS_FORM", "")
 	t.Setenv("APP_SHUTDOWN_TIMEOUT", "")
 	t.Setenv("APP_SERVER_HOST", "")
 	t.Setenv("APP_SERVER_PORT", "")
@@ -106,7 +108,7 @@ func TestLoad_RefusesOverlayHost(t *testing.T) {
 	wantHostRefused(t, err, "0.0.0.0")
 }
 
-func TestLoad_CommittedFilesServeLoopbackAndSeedOnlyLocally(t *testing.T) {
+func TestLoad_CommittedFilesServeLoopbackRecursivelyAndSeedOnlyLocally(t *testing.T) {
 	for env, seed := range map[string]string{"": "", "local": "demo"} {
 		t.Run("APP_ENV="+env, func(t *testing.T) {
 			files := map[string]string{}
@@ -129,6 +131,9 @@ func TestLoad_CommittedFilesServeLoopbackAndSeedOnlyLocally(t *testing.T) {
 			}
 			if got := *cfg.Admin.Seed; got != seed {
 				t.Errorf("Admin.Seed = %q, want %q", got, seed)
+			}
+			if got := *cfg.Access.Form; got != access.Recursive {
+				t.Errorf("Access.Form = %q, want %q", got, access.Recursive)
 			}
 		})
 	}

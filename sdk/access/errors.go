@@ -18,11 +18,20 @@ var (
 	// other resources, or is the resource itself.
 	ErrParentRefused = errors.New("the parent does not exist or can't contain other resources")
 
-	// ErrSubjectMissing reports a grant to a subject that does not exist.
+	// ErrSubjectMissing reports a grant to, or a membership of, a subject
+	// that does not exist.
 	ErrSubjectMissing = errors.New("the subject does not exist")
 
 	// ErrRoleMissing reports a grant of a role that does not exist.
 	ErrRoleMissing = errors.New("the role does not exist")
+
+	// ErrGroupRefused reports a membership in a subject that does not exist
+	// or is not a group.
+	ErrGroupRefused = errors.New("the group does not exist or is not a group")
+
+	// ErrCycleRefused reports a membership that would make a group contain
+	// itself, directly or through other groups.
+	ErrCycleRefused = errors.New("the membership would make a group contain itself")
 
 	// ErrResourceMissing reports a grant on a resource that does not exist.
 	ErrResourceMissing = errors.New("the resource does not exist")
@@ -38,6 +47,8 @@ var refusals = map[string]error{
 	"access_fk_grant_subject":            ErrSubjectMissing,
 	"access_fk_grant_role":               ErrRoleMissing,
 	"access_fk_grant_resource":           ErrResourceMissing,
+	"access_fk_membership_group":         ErrGroupRefused,
+	"access_fk_membership_member":        ErrSubjectMissing,
 }
 
 func classify(err error) error {

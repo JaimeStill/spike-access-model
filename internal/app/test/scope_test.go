@@ -30,7 +30,17 @@ func namesADomainTable(statement string) bool {
 }
 
 func TestStatements_EachOverADomainTableIncludesTheScope(t *testing.T) {
-	a := app.New(configtest.Config(t), io.Discard)
+	for _, form := range []access.Form{access.Recursive, access.Closure} {
+		t.Run(string(form), func(t *testing.T) {
+			cfg := configtest.Config(t)
+			cfg.Access.Form = new(form)
+			assertEachIncludesTheScope(t, app.New(cfg, io.Discard), form)
+		})
+	}
+}
+
+func assertEachIncludesTheScope(t *testing.T, a *app.App, form access.Form) {
+	t.Helper()
 	rec := apptest.ScriptDatabase(t, a)
 	db := buildAsRun(t, a).Get(a.Nodes().SQL)
 	if err := db.Verify(t.Context()); err != nil {
@@ -42,6 +52,9 @@ func TestStatements_EachOverADomainTableIncludesTheScope(t *testing.T) {
 		"statements/scoped.sql": {Data: []byte("--| tier: standard\nSELECT 1 WHERE " + include + "{{> access.scope}})")},
 	}, "statements", db.Dialect()).Statement("scoped").Text()
 	_, predicate, _ := strings.Cut(scoped, include)
+	if reads := strings.Contains(predicate, "access_group_closure"); reads != (form == access.Closure) {
+		t.Errorf("the %s form's predicate reads the group closure: %t", form, reads)
+	}
 	want := regexp.MustCompile(`\b` + regexp.QuoteMeta(include+placeholder.ReplaceAllString(predicate, "$$")))
 
 	const seeds = "ON CONFLICT (id) DO NOTHING"

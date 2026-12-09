@@ -36,7 +36,7 @@ const (
 func Serve(t testing.TB, routes func(*data.Database, web.Limits, *slog.Logger) *web.Group, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	pool, rec := sqltest.Open(t, responses...)
-	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns(), access.Patterns()))
+	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns(), access.Patterns(access.Recursive)))
 	limits := web.Limits{DefaultSize: 20, MaxSize: 100, Cursor: true}
 	logger := slog.New(slog.DiscardHandler)
 	r := web.NewRouter()

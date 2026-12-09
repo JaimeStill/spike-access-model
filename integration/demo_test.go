@@ -12,6 +12,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/spike-access-model/integration"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
@@ -21,6 +22,14 @@ const (
 	dave     = "5eed0001-0000-4000-8000-000000000004"
 	erin     = "5eed0001-0000-4000-8000-000000000005"
 	reporter = "5eed0001-0000-4000-8000-000000000006"
+
+	staff            = "5eed0001-0000-4000-8000-000000000007"
+	engineeringStaff = "5eed0001-0000-4000-8000-000000000008"
+	financeStaff     = "5eed0001-0000-4000-8000-000000000009"
+	onCall           = "5eed0001-0000-4000-8000-000000000010"
+	frank            = "5eed0001-0000-4000-8000-000000000011"
+	grace            = "5eed0001-0000-4000-8000-000000000012"
+	backupAgent      = "5eed0001-0000-4000-8000-000000000013"
 
 	northwind   = "5eed0002-0000-4000-8000-000000000001"
 	engineering = "5eed0002-0000-4000-8000-000000000002"
@@ -65,8 +74,13 @@ var (
 
 func openDemo(t *testing.T) *terminal {
 	t.Helper()
+	return openDemoUnder(t, access.Recursive)
+}
+
+func openDemoUnder(t *testing.T, form access.Form) *terminal {
+	t.Helper()
 	db := integration.Database(t)
-	return &terminal{db: db, service: integration.Start(t, local(db))}
+	return &terminal{db: db, service: integration.Start(t, local(db, under(form)...))}
 }
 
 func (w *terminal) as(caller string) *terminal {
@@ -165,8 +179,9 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 	allDocuments := []string{handbook, roadmap, runbook, backupPlan, budget, payroll}
 	underEngineering := []string{engineering, platform, storage}
 	inEngineering := []string{roadmap, runbook, backupPlan}
+	onCallReach := reach{renames: []string{backupPlan}, documentsIn: []string{storage}}
 
-	for name, tc := range map[string]struct {
+	callers := map[string]struct {
 		id               string
 		kind             []string
 		units, documents []string
@@ -187,26 +202,40 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 		},
 		"Erin, who holds no grant":                   {erin, []string{"human"}, nil, nil, reach{}},
 		"the Finance reporter, a machine and reader": {reporter, []string{"machine"}, []string{finance}, []string{budget, payroll}, reach{}},
-		"an ID with no subject":                      {uuid.New().String(), nil, nil, nil, reach{}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := openDemo(t).as(tc.id)
-			if got := texts(t, w.db, "SELECT kind FROM access_subject WHERE id = '"+tc.id+"'"); !slices.Equal(got, tc.kind) {
-				t.Errorf("kind = %v, want %v", got, tc.kind)
-			}
-			grants := stored(t, w.db, everyColumn)["access_grant"]
-			w.assertReads(t, tc.units, tc.documents)
-			units, documents := w.runCommands(t, tc.commands)
-
-			w.as(carol)
-			assertPages(t, w, units, "unit", "list", "--sort", "id")
-			assertPages(t, w, documents, "document", "list", "--sort", "id")
-			if got := stored(t, w.db, everyColumn)["access_grant"]; !slices.Equal(got, grants) {
-				t.Errorf("grants = %v, want them unchanged from %v", got, grants)
-			}
-			w.assertServiceSawOnlyItsCallers(t)
-		})
+		"Frank, on call, two deep under a diamond": {
+			frank, []string{"human"}, []string{engineering, platform, storage, finance}, allDocuments, onCallReach,
+		},
+		"Grace, in Finance staff": {grace, []string{"human"}, []string{finance}, []string{handbook, budget, payroll}, reach{}},
+		"the Backup agent, a machine in Engineering staff": {
+			backupAgent, []string{"machine"}, underEngineering, append([]string{handbook}, inEngineering...), reach{},
+		},
+		"the On call group itself": {
+			onCall, []string{"group"}, []string{engineering, platform, storage, finance}, allDocuments, onCallReach,
+		},
+		"the Staff group itself": {staff, []string{"group"}, nil, []string{handbook}, reach{}},
+		"an ID with no subject":  {uuid.New().String(), nil, nil, nil, reach{}},
 	}
+	eachForm(t, func(t *testing.T, form access.Form) {
+		for name, tc := range callers {
+			t.Run(name, func(t *testing.T) {
+				w := openDemoUnder(t, form).as(tc.id)
+				if got := texts(t, w.db, "SELECT kind FROM access_subject WHERE id = '"+tc.id+"'"); !slices.Equal(got, tc.kind) {
+					t.Errorf("kind = %v, want %v", got, tc.kind)
+				}
+				grants := stored(t, w.db, everyColumn)["access_grant"]
+				w.assertReads(t, tc.units, tc.documents)
+				units, documents := w.runCommands(t, tc.commands)
+
+				w.as(carol)
+				assertPages(t, w, units, "unit", "list", "--sort", "id")
+				assertPages(t, w, documents, "document", "list", "--sort", "id")
+				if got := stored(t, w.db, everyColumn)["access_grant"]; !slices.Equal(got, grants) {
+					t.Errorf("grants = %v, want them unchanged from %v", got, grants)
+				}
+				w.assertServiceSawOnlyItsCallers(t)
+			})
+		}
+	})
 }
 
 func TestDemo_AReaderCannotTellAStaleRenameFromACurrentOne(t *testing.T) {

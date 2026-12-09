@@ -40,7 +40,7 @@ var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return unit.Routes(unit.New(db, access.New(db.Dialect())), limits, logger)
+		return unit.Routes(unit.New(db, access.New(db.Dialect(), access.Recursive)), limits, logger)
 	}, responses...)
 }
 

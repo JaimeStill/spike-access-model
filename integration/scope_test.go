@@ -42,14 +42,20 @@ type held struct{ role, on string }
 
 type organization struct {
 	db     *pgtest.Database
+	form   access.Form
 	client *webtest.Client
 	ids    map[string]string
 }
 
 func organize(t *testing.T) *organization {
 	t.Helper()
+	return organizeUnder(t, access.Recursive)
+}
+
+func organizeUnder(t *testing.T, form access.Form) *organization {
+	t.Helper()
 	db := integration.Database(t)
-	o := &organization{db: db, client: startWithOperator(t, db).Client(), ids: map[string]string{}}
+	o := &organization{db: db, form: form, client: startWithOperator(t, db, under(form)...).Client(), ids: map[string]string{}}
 	for _, u := range unitsByName {
 		var parent any
 		if u.parent != "" {

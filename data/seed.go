@@ -56,17 +56,19 @@ func (tx *SeedTx) AddResource(ctx context.Context, resource access.Resource) err
 }
 
 // Seeder applies the named states, each a file under seeds/, and is the
-// admin service's Seeder. A state holds subjects and grants, which the
-// Seeder adds through sdk/access, and each domain's rows, which the domain's
-// [Seed] adds.
+// admin service's Seeder. A state holds subjects, groups among them,
+// memberships, and grants, which the Seeder adds through sdk/access, so the
+// group closure is kept, and each domain's rows, which the domain's [Seed]
+// adds.
 type Seeder struct {
-	db          *Database
-	access      *access.Store
-	seeds       []Seed
-	lock        query.Statement
-	hasSubject  query.Rows[int64]
-	hasResource query.Rows[int64]
-	hasGrant    query.Rows[int64]
+	db            *Database
+	access        *access.Store
+	seeds         []Seed
+	lock          query.Statement
+	hasSubject    query.Rows[int64]
+	hasResource   query.Rows[int64]
+	hasMembership query.Rows[int64]
+	hasGrant      query.Rows[int64]
 }
 
 // NewSeeder builds the Seeder over the domains' seeds, in the order their
@@ -76,13 +78,14 @@ func NewSeeder(db *Database, store *access.Store, seeds ...Seed) *Seeder {
 	stmts := db.Catalog.MustCompile(seedStatements, "statements", db.Dialect())
 	db.Register("seed", stmts)
 	return &Seeder{
-		db:          db,
-		access:      store,
-		seeds:       seeds,
-		lock:        stmts.Statement("lock"),
-		hasSubject:  stmts.Statement("has_subject").Scan(query.Scalar[int64]),
-		hasResource: stmts.Statement("has_resource").Scan(query.Scalar[int64]),
-		hasGrant:    stmts.Statement("has_grant").Scan(query.Scalar[int64]),
+		db:            db,
+		access:        store,
+		seeds:         seeds,
+		lock:          stmts.Statement("lock"),
+		hasSubject:    stmts.Statement("has_subject").Scan(query.Scalar[int64]),
+		hasResource:   stmts.Statement("has_resource").Scan(query.Scalar[int64]),
+		hasMembership: stmts.Statement("has_membership").Scan(query.Scalar[int64]),
+		hasGrant:      stmts.Statement("has_grant").Scan(query.Scalar[int64]),
 	}
 }
 
@@ -104,9 +107,9 @@ func (s *Seeder) States() []string {
 }
 
 // Seed applies the named state in one transaction, which a failure rolls
-// back: the subjects, each domain's rows, then the grants. It adds what is
-// missing, leaves every existing row as it is, and returns how many rows it
-// added under each key. Instances that seed at once take turns. A name with
+// back: the subjects, the memberships, each domain's rows, then the grants.
+// It adds what is missing, leaves every existing row as it is, and returns
+// how many rows it added under each key. Instances that seed at once take turns. A name with
 // no file is admin.ErrUnknownState, and a key nothing reads is an error;
 // both are refused before any I/O.
 func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
@@ -135,7 +138,7 @@ func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
 }
 
 func (s *Seeder) parts() []Seed {
-	return slices.Concat([]Seed{subjects{}}, s.seeds, []Seed{grants{}})
+	return slices.Concat([]Seed{subjects{}, memberships{}}, s.seeds, []Seed{grants{}})
 }
 
 func (s *Seeder) read(name string) (map[string]json.RawMessage, error) {
@@ -190,6 +193,32 @@ func (subjects) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int
 		})
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+type memberships struct{}
+
+func (memberships) Key() string { return "memberships" }
+
+func (memberships) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		GroupID  uuid.UUID `json:"group_id"`
+		MemberID uuid.UUID `json:"member_id"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		args := query.Args{"group_id": r.GroupID.String(), "member_id": r.MemberID.String()}
+		n, err := addMissing(ctx, tx.Tx, s.hasMembership, args, func() error {
+			return s.access.AddMembership(ctx, tx.Tx, access.Membership{GroupID: r.GroupID, MemberID: r.MemberID})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s in %s: %w", r.MemberID, r.GroupID, err)
 		}
 		added += n
 	}

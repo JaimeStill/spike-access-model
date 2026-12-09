@@ -94,14 +94,28 @@ var tree = []struct {
 	{"loose page", "", false},
 }
 
+var forms = []access.Form{access.Recursive, access.Closure}
+
+func eachForm(t *testing.T, test func(*testing.T, access.Form)) {
+	t.Helper()
+	for _, form := range forms {
+		t.Run(string(form), func(t *testing.T) { test(t, form) })
+	}
+}
+
 func empty(t *testing.T) *world {
 	t.Helper()
+	return emptyIn(t, access.Recursive)
+}
+
+func emptyIn(t *testing.T, form access.Form) *world {
+	t.Helper()
 	db := pgtest.Migrated(t, dsnEnv, databasePrefix, access.Migrations(), library)
-	catalog := query.MustCatalog(query.Patterns(), access.Patterns())
+	catalog := query.MustCatalog(query.Patterns(), access.Patterns(form))
 	return &world{
 		db:    db,
 		sess:  db.Session(),
-		store: access.New(postgres.Dialect{}),
+		store: access.New(postgres.Dialect{}, form),
 		stmts: catalog.MustCompile(statements, "statements", postgres.Dialect{}),
 		ids:   map[string]uuid.UUID{},
 	}
@@ -109,7 +123,12 @@ func empty(t *testing.T) *world {
 
 func filled(t *testing.T) *world {
 	t.Helper()
-	w := empty(t)
+	return filledIn(t, access.Recursive)
+}
+
+func filledIn(t *testing.T, form access.Form) *world {
+	t.Helper()
+	w := emptyIn(t, form)
 	for _, r := range tree {
 		w.ids[r.name] = uuid.New()
 		resource := access.Resource{ID: w.ids[r.name], Container: r.container}
@@ -166,6 +185,25 @@ func (w *world) subject(t *testing.T, kind access.Kind, grants ...held) uuid.UUI
 		return nil
 	})
 	return id
+}
+
+func (w *world) join(t *testing.T, group uuid.UUID, members ...uuid.UUID) {
+	t.Helper()
+	w.must(t, func(tx *sqlate.Tx) error {
+		for _, member := range members {
+			if err := w.store.AddMembership(t.Context(), tx, access.Membership{GroupID: group, MemberID: member}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (w *world) leave(t *testing.T, group, member uuid.UUID) {
+	t.Helper()
+	w.must(t, func(tx *sqlate.Tx) error {
+		return w.store.RemoveMembership(t.Context(), tx, access.Membership{GroupID: group, MemberID: member})
+	})
 }
 
 func scope(subject uuid.UUID, capability string) query.Args {
@@ -248,6 +286,133 @@ func TestScope_SelectsWhatTheGrantsReach(t *testing.T) {
 	})
 }
 
+func TestScope_AGroupsGrantsReachItsDirectMembers(t *testing.T) {
+	w := filled(t)
+	all := slices.Collect(maps.Keys(w.ids))
+	eastSide := []string{"east", "east shelf", "low shelf", "atlas", "bestiary", "codex"}
+
+	for name, tc := range map[string]struct {
+		group, own []held
+		capability string
+		want       []string
+	}{
+		"a unit":                              {[]held{{"reader", "east"}}, nil, read, eastSide},
+		"a document":                          {[]held{{"reader", "diary"}}, nil, read, []string{"diary"}},
+		"service-wide":                        {[]held{{"reader", everywhere}}, nil, read, all},
+		"a capability the group's role lacks": {[]held{{"reader", everywhere}}, nil, retitle, nil},
+		"the group's and the member's own":    {[]held{{"reader", "east shelf"}}, []held{{"reader", "ledger"}}, read, []string{"east shelf", "atlas", "bestiary", "ledger"}},
+		"a capability from the member's own":  {[]held{{"reader", "east"}}, []held{{"curator", "codex"}}, retitle, []string{"codex"}},
+		"a capability from the group's":       {[]held{{"curator", "codex"}}, []held{{"reader", "east"}}, retitle, []string{"codex"}},
+		"the same resources from both":        {[]held{{"reader", "east"}, {"curator", "atlas"}}, []held{{"reader", "east shelf"}, {"reader", "atlas"}}, read, eastSide},
+		"a group that holds nothing":          {nil, []held{{"reader", "atlas"}}, read, []string{"atlas"}},
+	} {
+		for _, kind := range []access.Kind{access.Human, access.Machine} {
+			t.Run(name+" to a "+string(kind), func(t *testing.T) {
+				group := w.subject(t, access.Group, tc.group...)
+				member, outsider := w.subject(t, kind, tc.own...), w.subject(t, kind)
+				w.join(t, group, member)
+				want := sorted(slices.Clone(tc.want)...)
+				if got := w.names(t, w.sess, "in_scope", scope(member, tc.capability)); !slices.Equal(got, want) {
+					t.Errorf("in scope = %q, want %q", got, want)
+				}
+				if got := w.names(t, w.sess, "in_scope", scope(outsider, tc.capability)); len(got) != 0 {
+					t.Errorf("in scope of one outside the group = %q, want nothing", got)
+				}
+			})
+		}
+	}
+
+	t.Run("the grants of every group a member belongs to", func(t *testing.T) {
+		east, west := w.subject(t, access.Group, held{"reader", "east shelf"}), w.subject(t, access.Group, held{"reader", "west shelf"})
+		member := w.subject(t, access.Human)
+		w.join(t, east, member)
+		w.join(t, west, member)
+		if got, want := w.names(t, w.sess, "in_scope", scope(member, read)), sorted("east shelf", "atlas", "bestiary", "west shelf", "diary"); !slices.Equal(got, want) {
+			t.Errorf("in scope = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("not the grants of a group's members", func(t *testing.T) {
+		group := w.subject(t, access.Group)
+		w.join(t, group, w.subject(t, access.Human, held{"reader", everywhere}))
+		if got := w.names(t, w.sess, "in_scope", scope(group, read)); len(got) != 0 {
+			t.Errorf("in scope of the group = %q, want nothing", got)
+		}
+	})
+}
+
+func TestRemoveMembership_TakesTheGroupsGrantsAway(t *testing.T) {
+	w := filled(t)
+	group := w.subject(t, access.Group, held{"reader", "east shelf"})
+	member := w.subject(t, access.Machine, held{"reader", "ledger"})
+	other := w.subject(t, access.Human)
+	w.join(t, group, member, other)
+	if got, want := w.names(t, w.sess, "in_scope", scope(member, read)), sorted("east shelf", "atlas", "bestiary", "ledger"); !slices.Equal(got, want) {
+		t.Fatalf("in scope as a member = %q, want %q", got, want)
+	}
+
+	w.leave(t, group, member)
+	if got := w.names(t, w.sess, "in_scope", scope(member, read)); !slices.Equal(got, []string{"ledger"}) {
+		t.Errorf("in scope after leaving = %q, want its own grant's alone", got)
+	}
+	if got, want := w.names(t, w.sess, "in_scope", scope(other, read)), sorted("east shelf", "atlas", "bestiary"); !slices.Equal(got, want) {
+		t.Errorf("in scope of the member who stayed = %q, want %q", got, want)
+	}
+
+	w.join(t, group, member)
+	if got := w.names(t, w.sess, "in_scope", scope(member, read)); len(got) != 4 {
+		t.Errorf("in scope after joining again = %q, want the group's grants back", got)
+	}
+}
+
+func TestMemberships_TheSameChangeTwiceIsOne(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := emptyIn(t, form)
+		group, member, stranger := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine)
+		w.join(t, group, member, member)
+		w.join(t, group, member)
+		if n := w.count(t, "access_membership"); n != 1 {
+			t.Fatalf("memberships after adding one three times = %d, want 1", n)
+		}
+		w.leave(t, group, stranger)
+		w.leave(t, uuid.New(), member)
+		if n := w.count(t, "access_membership"); n != 1 {
+			t.Errorf("memberships after removing absent ones = %d, want 1", n)
+		}
+		w.leave(t, group, member)
+		w.leave(t, group, member)
+		if n := w.count(t, "access_membership"); n != 0 {
+			t.Errorf("memberships after removing it twice = %d, want none", n)
+		}
+	})
+}
+
+func TestAddMembership_Refusals(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := emptyIn(t, form)
+		group, person, machine, unknown := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine), uuid.New()
+		for name, tc := range map[string]struct {
+			membership access.Membership
+			want       error
+		}{
+			"a person as the group":       {access.Membership{GroupID: person, MemberID: machine}, access.ErrGroupRefused},
+			"a machine as the group":      {access.Membership{GroupID: machine, MemberID: person}, access.ErrGroupRefused},
+			"a group that doesn't exist":  {access.Membership{GroupID: unknown, MemberID: person}, access.ErrGroupRefused},
+			"a member that doesn't exist": {access.Membership{GroupID: group, MemberID: unknown}, access.ErrSubjectMissing},
+		} {
+			t.Run(name, func(t *testing.T) {
+				err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddMembership(t.Context(), tx, tc.membership) })
+				if !errors.Is(err, tc.want) {
+					t.Errorf("error = %v, want %v", err, tc.want)
+				}
+			})
+		}
+		if n := w.count(t, "access_membership"); n != 0 {
+			t.Errorf("memberships = %d, want none", n)
+		}
+	})
+}
+
 type book struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
@@ -260,6 +425,19 @@ func (w *world) shelve(t *testing.T, titles ...string) {
 			t.Fatalf("shelve %s: %v", title, err)
 		}
 	}
+}
+
+func (w *world) titles(t *testing.T, subject uuid.UUID) ([]string, int) {
+	t.Helper()
+	page, err := w.stmts.Statement("book_view").Project(query.Scanner[book]()).List(t.Context(), w.sess, query.Directives{Sort: []query.Sort{{Field: "title"}}}, query.Page{Number: 1, Size: 100}, scope(subject, read))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var titles []string
+	for _, b := range page.Items {
+		titles = append(titles, b.Title)
+	}
+	return titles, page.Total
 }
 
 func TestScope_PagesAndTotalsCountAResourceOnce(t *testing.T) {
@@ -283,6 +461,19 @@ func TestScope_PagesAndTotalsCountAResourceOnce(t *testing.T) {
 	}
 	if want := []string{"atlas", "bestiary", "codex"}; !slices.Equal(titles, want) {
 		t.Errorf("titles = %q, want %q", titles, want)
+	}
+}
+
+func TestScope_PagesAndTotalsCountAResourceReachedThroughAGroupOnce(t *testing.T) {
+	w := filled(t)
+	w.shelve(t, "atlas", "bestiary", "codex", "diary")
+	group := w.subject(t, access.Group, held{"reader", "east"}, held{"curator", "atlas"})
+	subject := w.subject(t, access.Human, held{"reader", "east shelf"}, held{"reader", "atlas"})
+	w.join(t, group, subject)
+
+	titles, total := w.titles(t, subject)
+	if want := []string{"atlas", "bestiary", "codex"}; total != 3 || !slices.Equal(titles, want) {
+		t.Errorf("titles = %q with a total of %d, want %q and 3", titles, total, want)
 	}
 }
 
@@ -456,13 +647,15 @@ func TestAddGrant_Refusals(t *testing.T) {
 func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 	w := empty(t)
 	abandoned := errors.New("abandoned")
-	subject, resource := uuid.New(), uuid.New()
+	subject, group, resource := uuid.New(), uuid.New(), uuid.New()
 	w.ids["room"] = resource
 	err := w.run(t, func(tx *sqlate.Tx) error {
 		if err := errors.Join(
 			w.store.AddSubject(t.Context(), tx, access.Subject{ID: subject, Kind: access.Human}),
+			w.store.AddSubject(t.Context(), tx, access.Subject{ID: group, Kind: access.Group}),
+			w.store.AddMembership(t.Context(), tx, access.Membership{GroupID: group, MemberID: subject}),
 			w.store.AddResource(t.Context(), tx, access.Resource{ID: resource, Container: true}),
-			w.store.AddGrant(t.Context(), tx, access.Grant{SubjectID: subject, Role: "reader", ResourceID: &resource}),
+			w.store.AddGrant(t.Context(), tx, access.Grant{SubjectID: group, Role: "reader", ResourceID: &resource}),
 		); err != nil {
 			return err
 		}
@@ -474,7 +667,7 @@ func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 	if !errors.Is(err, abandoned) {
 		t.Fatalf("error = %v, want the caller's", err)
 	}
-	for _, table := range []string{"access_subject", "access_resource", "access_resource_closure", "access_grant"} {
+	for _, table := range []string{"access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant"} {
 		if n := w.count(t, table); n != 0 {
 			t.Errorf("%s holds %d rows after the rollback, want none", table, n)
 		}
@@ -514,7 +707,106 @@ func TestMigrations_RevertAndApplyAgain(t *testing.T) {
 	if err := m.Up(t.Context()); err != nil {
 		t.Fatalf("apply again: %v", err)
 	}
-	if err := access.New(postgres.Dialect{}).Verify(t.Context(), db.Session()); err != nil {
+	if err := access.New(postgres.Dialect{}, access.Recursive).Verify(t.Context(), db.Session()); err != nil {
 		t.Errorf("Verify: %v", err)
+	}
+}
+
+func migrateUp(t *testing.T, db *pgtest.Database, set migrate.Set) {
+	t.Helper()
+	m, err := migrate.New(db.Session(), []migrate.Set{set}, migrate.Options{})
+	if err != nil {
+		t.Fatalf("migrate.New: %v", err)
+	}
+	if err := m.Up(t.Context()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+}
+
+func TestMigrations_AnExistingSchemaUpgradesInPlace(t *testing.T) {
+	db := pgtest.Create(t, dsnEnv, databasePrefix)
+	const beforeGroups = 4
+	before := access.Migrations()
+	before.Migrations = before.Migrations[:beforeGroups]
+	migrateUp(t, db, before)
+	person := uuid.New()
+	if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'human')", person.String()); err != nil {
+		t.Fatalf("add a subject before groups: %v", err)
+	}
+
+	migrateUp(t, db, access.Migrations())
+	group := uuid.New()
+	sess := db.Session()
+	store := access.New(postgres.Dialect{}, access.Recursive)
+	_, err := sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, errors.Join(
+			store.AddSubject(t.Context(), tx, access.Subject{ID: group, Kind: access.Group}),
+			store.AddMembership(t.Context(), tx, access.Membership{GroupID: group, MemberID: person}),
+		)
+	}, nil)
+	if err != nil {
+		t.Errorf("a group for the subject from before: %v", err)
+	}
+}
+
+func groupClosure(t *testing.T, db *pgtest.Database) map[[2]uuid.UUID]bool {
+	t.Helper()
+	rows, err := db.Pool.Query("SELECT ancestor_id, descendant_id FROM access_group_closure")
+	if err != nil {
+		t.Fatalf("read the group closure: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	pairs := map[[2]uuid.UUID]bool{}
+	for rows.Next() {
+		var ancestor, descendant string
+		if err := rows.Scan(&ancestor, &descendant); err != nil {
+			t.Fatalf("read the group closure: %v", err)
+		}
+		pairs[[2]uuid.UUID{uuid.MustParse(ancestor), uuid.MustParse(descendant)}] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read the group closure: %v", err)
+	}
+	return pairs
+}
+
+func TestMigrations_TheGroupClosureStartsFromTheMembershipsThere(t *testing.T) {
+	db := pgtest.Create(t, dsnEnv, databasePrefix)
+	const beforeClosure = 6
+	before := access.Migrations()
+	before.Migrations = before.Migrations[:beforeClosure]
+	migrateUp(t, db, before)
+	top, left, right, bottom, alone, person := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{top, left, right, bottom, alone} {
+		if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'group')", id.String()); err != nil {
+			t.Fatalf("add a group: %v", err)
+		}
+	}
+	if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'human')", person.String()); err != nil {
+		t.Fatalf("add a person: %v", err)
+	}
+	for _, m := range [][2]uuid.UUID{{top, left}, {top, right}, {left, bottom}, {right, bottom}, {bottom, person}} {
+		if _, err := db.Pool.Exec("INSERT INTO access_membership (group_id, member_id) VALUES ($1, $2)", m[0].String(), m[1].String()); err != nil {
+			t.Fatalf("add a membership: %v", err)
+		}
+	}
+
+	migrateUp(t, db, access.Migrations())
+	want := map[[2]uuid.UUID]bool{}
+	for _, pair := range [][2]uuid.UUID{
+		{top, top}, {left, left}, {right, right}, {bottom, bottom}, {alone, alone},
+		{top, left}, {top, right}, {top, bottom}, {left, bottom}, {right, bottom},
+	} {
+		want[pair] = true
+	}
+	if got := groupClosure(t, db); !maps.Equal(got, want) {
+		t.Errorf("group closure = %v, want %v", got, want)
+	}
+	store := access.New(postgres.Dialect{}, access.Closure)
+	_, err := db.Session().Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, store.AddMembership(t.Context(), tx, access.Membership{GroupID: bottom, MemberID: top})
+	}, nil)
+	if !errors.Is(err, access.ErrCycleRefused) {
+		t.Errorf("a nesting the memberships from before make a cycle = %v, want %v", err, access.ErrCycleRefused)
 	}
 }

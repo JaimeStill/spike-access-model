@@ -38,3 +38,16 @@ func TestConfig_NonLoopbackHostRefusesToStart(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_AnUnknownAccessFormRefusesToStart(t *testing.T) {
+	r := integration.Run(t, integration.Options{Env: []string{"APP_ACCESS_FORM=graph"}})
+	if r.Code == 0 {
+		t.Errorf("exit = 0, want nonzero")
+	}
+	if want := `access: form must be "recursive" or "closure", got "graph"`; !strings.HasPrefix(r.Stderr, "config load failed: ") || !strings.Contains(r.Stderr, want) {
+		t.Errorf("stderr = %q, want a \"config load failed\" report naming %s", r.Stderr, want)
+	}
+	if r.Stdout != "" {
+		t.Errorf("stdout = %q, want nothing: no app was built", r.Stdout)
+	}
+}

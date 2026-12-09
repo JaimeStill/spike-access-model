@@ -38,12 +38,13 @@ func (n *Nodes) newDatabase(s *graph.Scope) (*database.DB, error) {
 
 func (n *Nodes) newSQL(s *graph.Scope) (*data.Database, error) {
 	session := sqlate.Wrap(s.Use(n.Database).Conn(), pgdialect.Dialect{})
-	return data.New(session, query.MustCatalog(query.Patterns(), access.Patterns())), nil
+	form := *s.Use(n.Config).Access.Form
+	return data.New(session, query.MustCatalog(query.Patterns(), access.Patterns(form))), nil
 }
 
 func (n *Nodes) newAccess(s *graph.Scope) (*access.Store, error) {
 	db := s.Use(n.SQL)
-	store := access.New(db.Dialect())
+	store := access.New(db.Dialect(), *s.Use(n.Config).Access.Form)
 	db.Register("access", store)
 	return store, nil
 }

@@ -13,9 +13,9 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-func startWithOperator(t *testing.T, db *pgtest.Database) *integration.Service {
+func startWithOperator(t *testing.T, db *pgtest.Database, env ...string) *integration.Service {
 	t.Helper()
-	s := integration.Start(t, integration.Options{Database: db})
+	s := integration.Start(t, integration.Options{Database: db, Env: env})
 	addOperator(t, db, uuid.MustParse(asCaller.Value))
 	return s
 }
@@ -28,7 +28,7 @@ func addOperator(t *testing.T, db *pgtest.Database, id uuid.UUID) {
 func addSubject(t *testing.T, db *pgtest.Database, subject access.Subject, grants ...access.Grant) {
 	t.Helper()
 	sess := db.Session()
-	store := access.New(sess.Dialect())
+	store := access.New(sess.Dialect(), access.Recursive)
 	_, err := sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
 		if err := store.AddSubject(t.Context(), tx, subject); err != nil {
 			return struct{}{}, err

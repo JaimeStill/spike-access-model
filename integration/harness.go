@@ -108,6 +108,7 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	env := []string{
 		"APP_ENV=",
 		"APP_ADMIN_SEED=",
+		"APP_ACCESS_FORM=",
 		"APP_LOG_LEVEL=debug",
 		"APP_LOG_FORMAT=text",
 		"APP_SERVER_HOST=" + host,

@@ -24,6 +24,9 @@
     "default_size": 20,
     "max_size": 100
   },
+  "access": {
+    "form": "recursive"
+  },
   "admin": {
     "seed": ""
   },
