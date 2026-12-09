@@ -15,7 +15,7 @@
 //     which the caller may not create a document, a 409.
 //   - [ErrLabelMissing]: a label that does not exist, put on or taken off a
 //     document the caller may label, a 409.
-//   - [ErrLabelCarried] and [ErrLabelNotCarried]: a label put on a
-//     document that already carries it, or taken off one that does not, a
+//   - [ErrLabelIncluded] and [ErrLabelNotIncluded]: a label put on a
+//     document that already includes it, or taken off one that does not, a
 //     409.
 package document

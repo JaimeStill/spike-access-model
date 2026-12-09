@@ -30,7 +30,7 @@
 //   - [ErrSubjectExists] and [ErrResourceExists]: an ID already in use.
 //   - [ErrLabelSetExists] and [ErrLabelExists]: a name already in use.
 //   - [ErrSubjectLabelExists] and [ErrResourceLabelExists]: a label the
-//     subject already holds or the resource already carries.
+//     subject already holds or the resource already includes.
 //   - [ErrParentRefused]: a parent that can't contain the resource.
 //   - [ErrGroupRefused]: a membership in what isn't a group.
 //   - [ErrCycleRefused]: a membership that would make a group contain
@@ -50,7 +50,7 @@
 // parent or any ancestor of that parent, and the subject passes every
 // label set present on the resource. A subject holds its own labels and
 // those of every group it is a member of at any depth. It passes an [All]
-// set when it holds every label the resource carries from the set, and an
+// set when it holds every label the resource includes from the set, and an
 // [Any] set when it holds at least one of them. A resource with no labels
 // blocks no one, and a resource's labels block nothing beneath it. A
 // subject's kind plays no part, and an ID with no subject holds nothing.

@@ -60,8 +60,8 @@ var (
 	ErrSubjectLabelExists = errors.New("the subject already holds the label")
 
 	// ErrResourceLabelExists reports a label put on a resource that
-	// already carries it.
-	ErrResourceLabelExists = errors.New("the resource already carries the label")
+	// already includes it.
+	ErrResourceLabelExists = errors.New("the resource already includes the label")
 )
 
 var refusals = map[string]error{

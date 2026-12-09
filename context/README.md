@@ -2,7 +2,7 @@
 
 ## Question
 
-Can authorization evaluated as SQL in the service's own database carry document sharing, with no
+Can authorization evaluated as SQL in the service's own database support document sharing, with no
 relationship store?
 
 Grants apply to organization units, to single documents, and service-wide, and are held by people,

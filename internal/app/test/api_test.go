@@ -94,7 +94,7 @@ func TestAPI_CallerIsLoggedWithTheRequestID(t *testing.T) {
 	}
 	id := rec.Header().Get(mw.RequestIDHeader)
 	if id == "" {
-		t.Fatal("the response carries no request ID")
+		t.Fatal("the response has no request ID")
 	}
 	for _, record := range []string{
 		`msg=caller subject=` + subject + ` request_id=` + id,

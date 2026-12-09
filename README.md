@@ -1,6 +1,6 @@
 # spike-access-model
 
-This spike tests whether authorization evaluated as SQL, in a service's own database, can carry
+This spike tests whether authorization evaluated as SQL, in a service's own database, can support
 document sharing with no relationship store. [context/README.md](context/README.md) has the question
 and the evidence it needs.
 
@@ -78,8 +78,8 @@ Staff:
 | Finance staff | reader on the unit Finance | On call, Grace |
 | On call | editor on the unit Storage | Frank |
 
-Two documents carry labels. Payroll carries `hr` and `finance`, from the set `compartment`, whose
-mode is `all`, so a reader needs both. Runbook carries `emea` and `amer`, from the set `region`,
+Two documents include labels. Payroll includes `hr` and `finance`, from the set `compartment`, whose
+mode is `all`, so a reader needs both. Runbook includes `emea` and `amer`, from the set `region`,
 whose mode is `any`, so a reader needs one. A caller holds its own labels and those of every group
 that contains it:
 

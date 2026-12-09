@@ -269,8 +269,8 @@ func TestWarden_HanaChangesPayrollsLabels(t *testing.T) {
 		labelRefused  = "warden document label add: 404 Not Found"
 		removeRefused = "warden document label remove: 404 Not Found"
 		noSuchLabel   = "warden document label add: 409 Conflict: the label does not exist"
-		carried       = "warden document label add: 409 Conflict: the document already carries the label"
-		notCarried    = "warden document label remove: 409 Conflict: the document does not carry the label"
+		included      = "warden document label add: 409 Conflict: the document already includes the label"
+		notIncluded   = "warden document label remove: 409 Conflict: the document does not include the label"
 	)
 	payrollDocument := only(demoDocuments, func(d titled) bool { return d.ID == payroll })[0]
 	compartment := []label{{"finance", "compartment", "all"}, {"hr", "compartment", "all"}}
@@ -299,13 +299,13 @@ func TestWarden_HanaChangesPayrollsLabels(t *testing.T) {
 		w.as(alice).refused(t, removeRefused, "document", "label", "remove", payroll, "emea")
 		w.as(hana).refused(t, noSuchLabel, "document", "label", "add", payroll, "legal")
 
-		change(t, "remove", "removed label \"hr\" from document "+payroll+"\n", notCarried)
+		change(t, "remove", "removed label \"hr\" from document "+payroll+"\n", notIncluded)
 		assertLabels(t, compartment[:1])
 		if got := printed[titled](t, w.as(reporter).succeed(t, "document", "get", payroll)); got != payrollDocument {
 			t.Errorf("Payroll as the Finance reporter = %+v, want %+v", got, payrollDocument)
 		}
 
-		change(t, "add", "added label \"hr\" to document "+payroll+"\n", carried)
+		change(t, "add", "added label \"hr\" to document "+payroll+"\n", included)
 		assertLabels(t, compartment)
 		w.as(reporter).refused(t, documentUnknown, "document", "get", payroll)
 		w.assertServiceSawOnlyItsCallers(t)

@@ -106,15 +106,15 @@ func (s *store) rename(ctx context.Context, subject caller.Subject, id string, v
 }
 
 type labelState struct {
-	Known   bool `db:"known"`
-	Carried bool `db:"carried"`
+	Known    bool `db:"known"`
+	Included bool `db:"included"`
 }
 
 func (s *store) changeLabel(ctx context.Context, subject caller.Subject, id, label string, adding bool) error {
 	args := data.Scope(subject, labelCapability).With("id", id).With("label", label)
-	change, unchanged := s.removeLabel, ErrLabelNotCarried
+	change, unchanged := s.removeLabel, ErrLabelNotIncluded
 	if adding {
-		change, unchanged = s.addLabel, ErrLabelCarried
+		change, unchanged = s.addLabel, ErrLabelIncluded
 	}
 	if err := s.checkLabel(ctx, args, adding); err != nil {
 		return err
@@ -136,10 +136,10 @@ func (s *store) checkLabel(ctx context.Context, args query.Args, adding bool) er
 		return err
 	case !state.Known:
 		return ErrLabelMissing
-	case adding && state.Carried:
-		return ErrLabelCarried
-	case !adding && !state.Carried:
-		return ErrLabelNotCarried
+	case adding && state.Included:
+		return ErrLabelIncluded
+	case !adding && !state.Included:
+		return ErrLabelNotIncluded
 	}
 	return nil
 }

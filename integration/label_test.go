@@ -181,15 +181,15 @@ func TestLabels_ARepeatedChangeIs409ForACallerWhoMayLabel(t *testing.T) {
 		o.hold(t, labeler, everyLabel...)
 		add := func(c webtest.Header, id, name string) *webtest.Response { return o.addLabel(t, c, id, name) }
 		remove := func(c webtest.Header, id, name string) *webtest.Response { return o.removeLabel(t, c, id, name) }
-		const carried, notCarried = "the document already carries the label", "the document does not carry the label"
+		const included, notIncluded = "the document already includes the label", "the document does not include the label"
 
 		for _, caller := range []webtest.Header{labeler, asCaller} {
 			o.assertLabelChange(t, add, caller, "forecast", "hr", []string{"hr"})
-			o.assertLabelConflict(t, add, caller, "forecast", "hr", carried)
-			o.assertLabelConflict(t, remove, caller, "forecast", "emea", notCarried)
+			o.assertLabelConflict(t, add, caller, "forecast", "hr", included)
+			o.assertLabelConflict(t, remove, caller, "forecast", "emea", notIncluded)
 			o.assertLabelChange(t, remove, caller, "forecast", "hr", nil)
-			o.assertLabelConflict(t, remove, caller, "forecast", "hr", notCarried)
-			o.assertLabelConflict(t, remove, caller, "pipeline", "emea", notCarried)
+			o.assertLabelConflict(t, remove, caller, "forecast", "hr", notIncluded)
+			o.assertLabelConflict(t, remove, caller, "pipeline", "emea", notIncluded)
 		}
 	})
 }

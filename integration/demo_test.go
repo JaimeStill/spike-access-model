@@ -333,12 +333,12 @@ func TestDemo_HanaLabelsOnlyWhatHerGrantAndLabelsReach(t *testing.T) {
 		c.Put(t, labelPath(budget, "finance"), nil, as(hana)).Expect(t, http.StatusNoContent)
 		c.Get(t, "/api/documents/"+budget, as(hana)).Expect(t, http.StatusOK)
 		_ = c.Get(t, "/api/documents/"+budget, as(reporter)).Problem(t, http.StatusNotFound)
-		if p := c.Put(t, labelPath(budget, "hr"), nil, as(hana)).Problem(t, http.StatusConflict); p.Detail != "the document already carries the label" {
-			t.Errorf("a second add: detail = %q, want the label carried", p.Detail)
+		if p := c.Put(t, labelPath(budget, "hr"), nil, as(hana)).Problem(t, http.StatusConflict); p.Detail != "the document already includes the label" {
+			t.Errorf("a second add: detail = %q, want the label included", p.Detail)
 		}
 		c.Delete(t, labelPath(payroll, "hr"), as(hana)).Expect(t, http.StatusNoContent)
-		if p := c.Delete(t, labelPath(payroll, "hr"), as(hana)).Problem(t, http.StatusConflict); p.Detail != "the document does not carry the label" {
-			t.Errorf("a second removal: detail = %q, want the label not carried", p.Detail)
+		if p := c.Delete(t, labelPath(payroll, "hr"), as(hana)).Problem(t, http.StatusConflict); p.Detail != "the document does not include the label" {
+			t.Errorf("a second removal: detail = %q, want the label not included", p.Detail)
 		}
 		c.Get(t, "/api/documents/"+payroll, as(reporter)).Expect(t, http.StatusOK)
 		_ = c.Put(t, labelPath(payroll, "finance"), nil, as(alice)).Problem(t, http.StatusNotFound)

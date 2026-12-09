@@ -49,10 +49,10 @@ type Membership struct {
 type Mode string
 
 const (
-	// All asks a subject to hold every label the resource carries from the
+	// All asks a subject to hold every label the resource includes from the
 	// set.
 	All Mode = "all"
-	// Any asks a subject to hold at least one label the resource carries
+	// Any asks a subject to hold at least one label the resource includes
 	// from the set.
 	Any Mode = "any"
 )

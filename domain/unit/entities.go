@@ -11,7 +11,7 @@ import (
 const maxNameLength = 200
 
 // Unit is one unit as the read contract presents it. ParentID is nil at a
-// root. The json tags are the scan contract: the read model's columns carry
+// root. The json tags are the scan contract: the read model's columns have
 // the same names.
 type Unit struct {
 	ID        string    `json:"id"`

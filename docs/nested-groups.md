@@ -155,7 +155,7 @@ done
 
 Frank reads Handbook through Staff, two levels up, and Budget through Finance staff. The diamond
 gives him Staff's grant by two paths, and Handbook still appears and counts once. Frank and
-Grace read Payroll, which carries the labels `hr` and `finance`, because Finance staff holds both
+Grace read Payroll, which includes the labels `hr` and `finance`, because Finance staff holds both
 and a member holds the labels of every group that contains it. The Backup agent reads Runbook through
 Engineering staff's label `emea`. [Label sets](label-sets.md) explains labels. Frank renames
 Backup plan, in Storage, through On call's editor grant. The Backup agent reads the new title

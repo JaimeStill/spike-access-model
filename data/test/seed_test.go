@@ -101,7 +101,7 @@ func scriptDemo(rec *sqltest.Recorder, grants bool) {
 		rec.Queue(absent, checked("held", "subject_known", "label_known"), wrote)
 	}
 	for range demoResourceLabels {
-		rec.Queue(absent, checked("carried", "resource_known", "label_known"), wrote)
+		rec.Queue(absent, checked("included", "resource_known", "label_known"), wrote)
 	}
 	for range demoGrants {
 		rec.Queue(absent, wrote)

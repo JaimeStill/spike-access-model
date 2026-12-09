@@ -65,7 +65,7 @@ func versions(current ...int64) sqltest.Response {
 }
 
 func labelState(rows ...[2]bool) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"known", "carried"}}
+	r := sqltest.Response{Columns: []string{"known", "included"}}
 	for _, row := range rows {
 		r.Rows = append(r.Rows, []driver.Value{row[0], row[1]})
 	}
@@ -227,15 +227,15 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 		"rename: unreachable at the check":     {[]sqltest.Response{{Affected: 0}, unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
 		"add label: refused":                   {[]sqltest.Response{labelState()}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
 		"add label: an unknown label":          {[]sqltest.Response{unknownLabel}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the label does not exist"},
-		"add label: a label already on":        {[]sqltest.Response{labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already carries the label"},
-		"add label: overtaken by another add":  {[]sqltest.Response{labelOff, domaintest.Violation(sqlate.ErrUniqueViolation), labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already carries the label"},
+		"add label: a label already on":        {[]sqltest.Response{labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
+		"add label: overtaken by another add":  {[]sqltest.Response{labelOff, domaintest.Violation(sqlate.ErrUniqueViolation), labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
 		"add label: refused at the write":      {[]sqltest.Response{labelOff, {Affected: 0}, labelState()}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
 		"add label: unreachable":               {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
 		"add label: unreachable at the write":  {[]sqltest.Response{labelOff, unreachable}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
 		"remove label: refused":                {[]sqltest.Response{labelState()}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
 		"remove label: an unknown label":       {[]sqltest.Response{unknownLabel}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the label does not exist"},
-		"remove label: a label not on it":      {[]sqltest.Response{labelOff}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document does not carry the label"},
-		"remove label: overtaken by a removal": {[]sqltest.Response{labelOn, {Affected: 0}, labelOff}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document does not carry the label"},
+		"remove label: a label not on it":      {[]sqltest.Response{labelOff}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document does not include the label"},
+		"remove label: overtaken by a removal": {[]sqltest.Response{labelOn, {Affected: 0}, labelOff}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document does not include the label"},
 		"remove label: refused at the write":   {[]sqltest.Response{labelOn, {Affected: 0}, labelState()}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
 		"remove label: unreachable":            {[]sqltest.Response{unreachable}, "DELETE", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
 		"labels: refused":                      {[]sqltest.Response{labels(), documents()}, "GET", "/documents/" + documentID + "/labels", "", http.StatusNotFound, ""},

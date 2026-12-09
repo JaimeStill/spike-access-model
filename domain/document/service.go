@@ -67,8 +67,8 @@ func (s *Service) Rename(ctx context.Context, subject caller.Subject, id string,
 // subject needn't hold the label, and from the next read the label decides
 // whether subject passes. A document that does not exist, or that subject
 // may not label, is sql.ErrNoRows for any label, whether it exists or the
-// document carries it; a label that does not exist is [ErrLabelMissing]; a
-// label the document already carries is [ErrLabelCarried]; and a label
+// document includes it; a label that does not exist is [ErrLabelMissing]; a
+// label the document already includes is [ErrLabelIncluded]; and a label
 // that is not UTF-8 or holds a NUL character is [ErrValidation].
 func (s *Service) AddLabel(ctx context.Context, subject caller.Subject, id, label string) error {
 	if err := validLabel(label); err != nil {
@@ -80,7 +80,7 @@ func (s *Service) AddLabel(ctx context.Context, subject caller.Subject, id, labe
 // RemoveLabel takes the named label off the document with the given ID,
 // without changing the document's version. It refuses what
 // [Service.AddLabel] refuses, with the same errors, except that a label the
-// document does not carry is [ErrLabelNotCarried] and one it carries is
+// document does not include is [ErrLabelNotIncluded] and one it includes is
 // taken off.
 func (s *Service) RemoveLabel(ctx context.Context, subject caller.Subject, id, label string) error {
 	if err := validLabel(label); err != nil {
@@ -90,7 +90,7 @@ func (s *Service) RemoveLabel(ctx context.Context, subject caller.Subject, id, l
 }
 
 // Labels returns the labels on the document with the given ID, by set and
-// then name, and none when it carries none; a document that does not exist,
+// then name, and none when it includes none; a document that does not exist,
 // or that subject may not read, is sql.ErrNoRows.
 func (s *Service) Labels(ctx context.Context, subject caller.Subject, id string) ([]Label, error) {
 	return s.store.listLabels(ctx, subject, id)

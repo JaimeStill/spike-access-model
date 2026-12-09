@@ -14,7 +14,7 @@ import (
 var statementFiles embed.FS
 
 // Store adds subjects, resources, grants, label sets, labels, and the
-// labels subjects hold and resources carry, and adds and removes
+// labels subjects hold and resources include, and adds and removes
 // memberships, keeping the group closure current in either [Form]. It
 // checks no authority: the caller decides who may add what. It holds no
 // session; each method runs in the transaction it is given, so its rows
@@ -59,7 +59,7 @@ type subjectLabelState struct {
 type resourceLabelState struct {
 	ResourceKnown bool `db:"resource_known"`
 	LabelKnown    bool `db:"label_known"`
-	Carried       bool `db:"carried"`
+	Included      bool `db:"included"`
 }
 
 var cycleChecks = map[Form]string{Recursive: "closes_cycle", Closure: "closes_cycle_in_closure"}
@@ -291,7 +291,7 @@ func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label Subjec
 // as before. It validates before it writes, the references first: a
 // resource that does not exist is [ErrResourceMissing], then a label that
 // does not exist is [ErrLabelMissing], and then a label the resource
-// already carries is [ErrResourceLabelExists]; each refusal writes nothing
+// already includes is [ErrResourceLabelExists]; each refusal writes nothing
 // and leaves the transaction usable. A row another transaction changes
 // between the check and the write is refused by the database, which aborts
 // the transaction.
@@ -305,7 +305,7 @@ func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label Resou
 		return ErrResourceMissing
 	case !state.LabelKnown:
 		return ErrLabelMissing
-	case state.Carried:
+	case state.Included:
 		return ErrResourceLabelExists
 	}
 	_, err = s.addResourceLabel.Exec(ctx, tx, args)

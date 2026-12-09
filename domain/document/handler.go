@@ -24,7 +24,7 @@ type handler struct {
 // version in If-Match, and a document's labels: their list, a GET of
 // /{id}/labels, and a PUT and a DELETE of /{id}/labels/{label}, which put
 // the label on and take it off and answer 204, or 409 when the document
-// already carries it or does not carry it. limits is the list's paging
+// already includes it or does not include it. limits is the list's paging
 // policy, and logger records the cause of every 5xx the group sends. The
 // group needs caller.Require in front of it.
 func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
@@ -162,10 +162,10 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusConflict, Detail: ErrUnitMissing.Error()}, true
 	case errors.Is(err, ErrLabelMissing):
 		return web.Problem{Status: http.StatusConflict, Detail: ErrLabelMissing.Error()}, true
-	case errors.Is(err, ErrLabelCarried):
-		return web.Problem{Status: http.StatusConflict, Detail: ErrLabelCarried.Error()}, true
-	case errors.Is(err, ErrLabelNotCarried):
-		return web.Problem{Status: http.StatusConflict, Detail: ErrLabelNotCarried.Error()}, true
+	case errors.Is(err, ErrLabelIncluded):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrLabelIncluded.Error()}, true
+	case errors.Is(err, ErrLabelNotIncluded):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrLabelNotIncluded.Error()}, true
 	}
 	return web.Problem{}, false
 }

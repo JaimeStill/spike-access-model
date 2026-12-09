@@ -58,7 +58,7 @@ func (tx *SeedTx) AddResource(ctx context.Context, resource access.Resource) err
 // Seeder applies the named states, each a file under seeds/, and is the
 // admin service's Seeder. A state holds subjects, groups among them,
 // memberships, grants, label sets, labels, and the labels subjects hold and
-// resources carry, which the Seeder adds through sdk/access, so the group
+// resources include, which the Seeder adds through sdk/access, so the group
 // closure is kept, and each domain's rows, which the domain's [Seed] adds.
 type Seeder struct {
 	db               *Database
@@ -116,7 +116,7 @@ func (s *Seeder) States() []string {
 
 // Seed applies the named state in one transaction, which a failure rolls
 // back: the subjects, the memberships, each domain's rows, the label sets,
-// the labels, the labels subjects hold and resources carry, then the grants.
+// the labels, the labels subjects hold and resources include, then the grants.
 // It adds what is missing, leaves every existing row as it is, and returns
 // how many rows it added under each key. Instances that seed at once take turns. A name with
 // no file is admin.ErrUnknownState, and a key nothing reads is an error;

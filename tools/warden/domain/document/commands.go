@@ -22,7 +22,7 @@ const documents = "/api/documents"
 // takes the version from the user and never reads it, so the service
 // refuses a stale one. The label command's add and remove print one line
 // naming the label and the document; the service refuses a label the
-// document already carries, or one it does not carry.
+// document already includes, or one it does not include.
 func Commands(client *graph.Node[*api.Client]) []*cli.Command {
 	document := &cli.Command{Name: "document", Summary: "List, read, create, rename, and label documents"}
 	label := &cli.Command{Name: "label", Summary: "List, add, and remove a document's labels"}

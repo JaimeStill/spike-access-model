@@ -281,7 +281,7 @@ func TestLabels_RefuseWhatAlreadyExists(t *testing.T) {
 			"a label the subject holds": {func(tx *sqlate.Tx) error {
 				return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: "hr"})
 			}, access.ErrSubjectLabelExists},
-			"a label the resource carries": {func(tx *sqlate.Tx) error {
+			"a label the resource includes": {func(tx *sqlate.Tx) error {
 				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: *w.id(t, "atlas"), Label: "hr"})
 			}, access.ErrResourceLabelExists},
 		} {
@@ -365,7 +365,7 @@ func TestLabels_EveryRefusalLeavesTheTransactionUsable(t *testing.T) {
 			"a resource's label that doesn't exist": {func(tx *sqlate.Tx) error {
 				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: atlas, Label: "emea"})
 			}, access.ErrLabelMissing},
-			"a label the resource carries": {func(tx *sqlate.Tx) error {
+			"a label the resource includes": {func(tx *sqlate.Tx) error {
 				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: atlas, Label: "hr"})
 			}, access.ErrResourceLabelExists},
 		}

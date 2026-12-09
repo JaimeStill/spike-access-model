@@ -420,15 +420,15 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			`{"status":409,"detail":"the label does not exist"}`,
 			"warden document label remove: 409 Conflict: the label does not exist\n",
 		},
-		"a label already carried": {
+		"a label already included": {
 			[]string{"document", "label", "add", otherID, "hr"}, http.StatusConflict,
-			`{"status":409,"detail":"the document already carries the label"}`,
-			"warden document label add: 409 Conflict: the document already carries the label\n",
+			`{"status":409,"detail":"the document already includes the label"}`,
+			"warden document label add: 409 Conflict: the document already includes the label\n",
 		},
-		"a label not carried": {
+		"a label not included": {
 			[]string{"document", "label", "remove", otherID, "hr"}, http.StatusConflict,
-			`{"status":409,"detail":"the document does not carry the label"}`,
-			"warden document label remove: 409 Conflict: the document does not carry the label\n",
+			`{"status":409,"detail":"the document does not include the label"}`,
+			"warden document label remove: 409 Conflict: the document does not include the label\n",
 		},
 		"a malformed label": {
 			[]string{"document", "label", "add", otherID, "hr"}, http.StatusBadRequest,

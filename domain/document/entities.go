@@ -14,7 +14,7 @@ const maxTitleLength = 200
 
 // Document is one document as the read contract presents it. Version is
 // what a rename names in If-Match. The json tags are the scan contract: the
-// read model's columns carry the same names.
+// read model's columns have the same names.
 type Document struct {
 	ID        string    `json:"id"`
 	UnitID    string    `json:"unit_id"`

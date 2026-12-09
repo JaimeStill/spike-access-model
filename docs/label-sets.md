@@ -63,7 +63,7 @@ container, and service-wide. The label step filters all three, under every capab
 reads, totals, renames, and label changes alike. A create adds a resource with no labels, so labels
 never refuse one.
 
-Both forms carry the step. [`scope.sql`](../sdk/access/patterns/scope.sql) and
+Both forms include the step. [`scope.sql`](../sdk/access/patterns/scope.sql) and
 [`closure/scope.sql`](../sdk/access/patterns/closure/scope.sql) differ only in how they build
 `holders`. From `held` on, their text is word for word the same, and both take the same two
 parameters, the caller and the capability.
@@ -86,13 +86,13 @@ document's labels. Each includes the predicate, so the scope-inclusion check cov
 - **An unknown label** gets `409 Conflict` with the detail "the label does not exist", but only for
   a caller who may label the document.
 - **A label already on the document** gets `409 Conflict` from the `PUT`, with the detail "the
-  document already carries the label", and **a label not on it** gets `409 Conflict` from the
-  `DELETE`, with the detail "the document does not carry the label". Each goes only to a caller who
+  document already includes the label", and **a label not on it** gets `409 Conflict` from the
+  `DELETE`, with the detail "the document does not include the label". Each goes only to a caller who
   may label the document.
 - **A malformed request** gets `400`: an ID that isn't a UUID, or a label that isn't UTF-8 or holds
   a NUL character.
 - **A change** applies from the next read and leaves the document's version as it is. The service
-  checks the caller, the label, and whether the document carries it before it writes. When another
+  checks the caller, the label, and whether the document includes it before it writes. When another
   request changes them between the check and the write, the service checks again and answers the
   refusal it finds, or else the `409` for a label already on the document or not on it.
 - **A labeler needn't hold the label it adds.** Adding a label it lacks hides the document from it,
@@ -112,13 +112,13 @@ refusals, a change overtaken between its check and its write, and the `400` answ
 |---|---|
 | The built `warden` lists Payroll's labels as Hana; the Finance reporter can't read Payroll; Alice's add and remove get `404` and Hana's add of an unknown label gets `409`; Hana removes `hr`, and a second removal gets `409`, and the reporter reads Payroll; she adds it back, and a second add gets `409`, and the reporter loses it | `TestWarden_HanaChangesPayrollsLabels` in [`warden_test.go`](../integration/warden_test.go) |
 | In the `demo` data, Carol's service-wide grant, Dave's grants, and the Finance reporter don't reach Payroll, while Grace, Frank, and Hana read it; Dave doesn't reach Runbook, while Alice, Carol, Frank, and the Backup agent read it; the label lists are sorted by set, then name | `TestDemo_LabelsDecideWhoReadsPayrollAndTheRunbook` in [`demo_test.go`](../integration/demo_test.go) |
-| Hana labels Budget and Payroll in Finance, a second add or removal gets `409`, and she gets `404` for Runbook, Handbook, and a rename of Payroll; Alice gets `404` adding a label Payroll carries and removing one it doesn't | `TestDemo_HanaLabelsOnlyWhatHerGrantAndLabelsReach` in the same file |
+| Hana labels Budget and Payroll in Finance, a second add or removal gets `409`, and she gets `404` for Runbook, Handbook, and a rename of Payroll; Alice gets `404` adding a label Payroll includes and removing one it doesn't | `TestDemo_HanaLabelsOnlyWhatHerGrantAndLabelsReach` in the same file |
 | Every caller in the `demo` data, Hana among them, gets the lists, totals, single reads, renames, and creates its grants and labels allow | `TestDemo_EachCallerDoesWhatItsGrantsAllow` in the same file |
 | One database gives every `demo` caller, Hana among them, the same answers under either form | `TestGroups_OneDatabaseAnswersAlikeUnderEitherForm` in [`group_test.go`](../integration/group_test.go) |
 | An add or remove answers `204` and leaves the version | `TestLabels_AddAndRemoveAnswer204AndLeaveTheVersion` in [`label_test.go`](../integration/label_test.go) |
-| Adding a label the document carries, or removing one it doesn't, gets `409` with its own detail, for a labeler and an operator, and changes neither the labels nor the document | `TestLabels_ARepeatedChangeIs409ForACallerWhoMayLabel` in the same file |
+| Adding a label the document includes, or removing one it doesn't, gets `409` with its own detail, for a labeler and an operator, and changes neither the labels nor the document | `TestLabels_ARepeatedChangeIs409ForACallerWhoMayLabel` in the same file |
 | A labeler or an operator, on the document, its unit, or the service, may label; a reader or an editor may not; a group's labeler grant reaches its member until the member leaves | `TestLabels_OnlyALabelerOrAnOperatorMayLabel` in the same file |
-| A caller with no capability, a grant elsewhere, a blocking label, or no subject, and a document that doesn't exist, all get `404`, for an unknown label, one the document carries, and one it doesn't | `TestLabels_ACallerWhoCannotLabelTheDocumentGets404` in the same file |
+| A caller with no capability, a grant elsewhere, a blocking label, or no subject, and a document that doesn't exist, all get `404`, for an unknown label, one the document includes, and one it doesn't | `TestLabels_ACallerWhoCannotLabelTheDocumentGets404` in the same file |
 | An unknown label gets `409` only for a caller who may label the document, and writes nothing | `TestLabels_AnUnknownLabelIs409ForACallerWhoMayLabel` in the same file |
 | A labeler adding a label it lacks loses the document from its lists and its label changes | `TestLabels_ALabelerAddingALabelItLacksLosesTheDocument` in the same file |
 | A blocked document is missing from lists and totals and can't be renamed, until the caller holds its labels | `TestLabels_ABlockedDocumentIsMissingFromListsAndTotals` in the same file |
@@ -135,7 +135,7 @@ refusals, a change overtaken between its check and its write, and the `400` answ
 | The two forms share their parameters and differ only in how they find groups | `TestScope_BothFormsShareTheirParametersAndAllButHowTheyFindGroups` in [`access_test.go`](../sdk/access/test/access_test.go) |
 | The `demo` data's label sets, labels, held labels, resource labels, and Hana's grant are added through `sdk/access` | `TestSeed_TheDemoStateLabelsThroughTheStore` in [`data/test/seed_test.go`](../data/test/seed_test.go) |
 | The label routes answer `204` when they change the labels and bind the caller and `spike.document.label`; the list binds `spike.document.read` | `TestLabelChanges_Answer204WhenTheyChangeTheLabels` and `TestLabels_AnswersTheDocumentsLabels` in [`domain/document/test/handler_test.go`](../domain/document/test/handler_test.go) |
-| A malformed ID or label gets `400` before the database, a refusal `404`, and an unknown, carried, or uncarried label `409`, a change overtaken between the check and the write included | `TestRoutes_RefuseInvalidInputBeforeTheDatabase` and `TestRoutes_MapTheEnginesRefusals` in the same file |
+| A malformed ID or label gets `400` before the database, a refusal `404`, and an unknown, included, or not-included label `409`, a change overtaken between the check and the write included | `TestRoutes_RefuseInvalidInputBeforeTheDatabase` and `TestRoutes_MapTheEnginesRefusals` in the same file |
 | No statement over a unit or document leaves out the predicate, the label statements included | `TestStatements_EachOverADomainTableIncludesTheScope` in [`internal/app/test/scope_test.go`](../internal/app/test/scope_test.go) |
 
 ## What warden shows
@@ -144,8 +144,8 @@ The `demo` data has two label sets:
 
 | Set | Mode | Labels | On |
 |---|---|---|---|
-| `compartment` | `all` | `hr`, `finance` | Payroll carries both |
-| `region` | `any` | `emea`, `amer` | Runbook carries both |
+| `compartment` | `all` | `hr`, `finance` | Payroll includes both |
+| `region` | `any` | `emea`, `amer` | Runbook includes both |
 
 | Holder | Labels |
 |---|---|
@@ -243,11 +243,11 @@ bin/warden document get "$payroll" --as "$reporter"
 
 ```text
 removed label "hr" from document 5eed0003-0000-4000-8000-000000000006
-warden document label remove: 409 Conflict: the document does not carry the label
+warden document label remove: 409 Conflict: the document does not include the label
 ["Payroll",1]
 [["finance","compartment","all"]]
 added label "hr" to document 5eed0003-0000-4000-8000-000000000006
-warden document label add: 409 Conflict: the document already carries the label
+warden document label add: 409 Conflict: the document already includes the label
 warden document get: 404 Not Found
 ```
 
