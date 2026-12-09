@@ -107,6 +107,7 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	host, port, _ := net.SplitHostPort(addr)
 	env := []string{
 		"APP_ENV=",
+		"APP_ADMIN_SEED=",
 		"APP_LOG_LEVEL=debug",
 		"APP_LOG_FORMAT=text",
 		"APP_SERVER_HOST=" + host,

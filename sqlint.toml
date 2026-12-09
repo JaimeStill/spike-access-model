@@ -6,7 +6,7 @@ engine = "github.com/standards-lab/sqlate/postgres"
 sql = "github.com/standards-lab/sqlate"
 
 [statements]
-dirs = ["domain/*/statements", "sdk/access/statements"]
+dirs = ["data/statements", "domain/*/statements", "sdk/access/statements"]
 verb_named = true
 delimiter = true
 native_forms = true

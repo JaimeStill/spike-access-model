@@ -1,9 +1,6 @@
 package app
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-database/admin"
 	"github.com/standards-lab/sqlate/migrate"
@@ -24,15 +21,8 @@ func (n *Nodes) newSchema(s *graph.Scope) (*admin.Service, error) {
 		return nil, err
 	}
 	return admin.New(s.Use(n.Database), sql.DB, migrator, sql.Catalog, admin.Options{
-		Seeder: statelessSeeder{sql},
+		Seed:   *s.Use(n.Config).Admin.Seed,
+		Seeder: data.NewSeeder(sql, s.Use(n.Access), s.Use(n.Unit).Seed(), s.Use(n.Document).Seed()),
 		Logger: logger,
 	}), nil
-}
-
-type statelessSeeder struct{ *data.Database }
-
-func (statelessSeeder) States() []string { return nil }
-
-func (statelessSeeder) Seed(_ context.Context, state string) (admin.Seeded, error) {
-	return nil, fmt.Errorf("%w: %q", admin.ErrUnknownState, state)
 }

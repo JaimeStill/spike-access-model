@@ -62,3 +62,9 @@ type Identity struct {
 	ID      string `json:"id"`
 	Version int64  `json:"version"`
 }
+
+type seededDocument struct {
+	ID     uuid.UUID `json:"id"`
+	UnitID uuid.UUID `json:"unit_id"`
+	Title  string    `json:"title"`
+}

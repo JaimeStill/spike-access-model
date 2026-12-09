@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"uuid"
@@ -24,6 +25,7 @@ type store struct {
 	stmts      *query.Statements
 	view       query.Projection[Unit]
 	createRows query.Rows[Identity]
+	seedRow    query.Statement
 }
 
 func newStore(db *data.Database, resources *access.Store) *store {
@@ -34,6 +36,7 @@ func newStore(db *data.Database, resources *access.Store) *store {
 		stmts:      stmts,
 		view:       stmts.Statement("unit_view").Project(query.Scanner[Unit]()),
 		createRows: stmts.Statement("create").Scan(query.Scanner[Identity]()),
+		seedRow:    stmts.Statement("seed"),
 	}
 	db.Register("unit", s)
 	return s
@@ -72,4 +75,31 @@ func (s *store) create(ctx context.Context, c CreateUnit) (Identity, error) {
 		}
 		return created, err
 	}, nil)
+}
+
+type seed struct{ store *store }
+
+func (seed) Key() string { return "units" }
+
+func (s seed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := data.SeedRows[seededUnit](raw)
+	if err != nil {
+		return 0, err
+	}
+	added := 0
+	for _, r := range rows {
+		args := query.Args{"id": r.ID.String(), "parent_id": nil, "name": r.Name}
+		if r.ParentID != nil {
+			args["parent_id"] = r.ParentID.String()
+		}
+		if err := tx.AddResource(ctx, access.Resource{ID: r.ID, ParentID: r.ParentID, Container: true}); err != nil {
+			return 0, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		n, err := s.store.seedRow.Exec(ctx, tx.Tx, args)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		added += int(n)
+	}
+	return added, nil
 }

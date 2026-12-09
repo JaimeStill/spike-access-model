@@ -9,8 +9,9 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-// Service is the document domain service, one method per endpoint. Queries
-// return data; commands validate their input and return [Identity] only.
+// Service is the document domain service, one method per endpoint and
+// [Service.Seed]. Queries return data; commands validate their input and
+// return [Identity] only.
 type Service struct {
 	store *store
 }
@@ -56,3 +57,7 @@ func (s *Service) Rename(ctx context.Context, id string, version int64, r Rename
 	}
 	return s.store.rename(ctx, id, version, r)
 }
+
+// Seed is the domain's part of the named states, the rows a state holds
+// under "documents". The composition root hands it to data.NewSeeder.
+func (s *Service) Seed() data.Seed { return seed{s.store} }

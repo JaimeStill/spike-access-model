@@ -20,7 +20,7 @@ import (
 
 func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 	db := integration.Database(t)
-	s := integration.Start(t, integration.Options{Database: db})
+	s := startWithOperator(t, db)
 
 	ready := webtest.Decode[readiness](t, s.Client().Get(t, web.ReadyPath), http.StatusOK)
 	want := []check{{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "schema", Ready: true}}
@@ -58,7 +58,7 @@ func beforeResources(t *testing.T) *pgtest.Database {
 
 func TestSchema_EmptyDatabaseFromBeforeResourcesUpgrades(t *testing.T) {
 	db := beforeResources(t)
-	c := integration.Start(t, integration.Options{Database: db}).Client()
+	c := startWithOperator(t, db).Client()
 	wantEveryMigration(t, db)
 	createDocument(t, c, createUnit(t, c, nil, "Acme"), "Plan")
 }

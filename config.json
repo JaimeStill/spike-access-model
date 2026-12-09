@@ -24,5 +24,8 @@
     "default_size": 20,
     "max_size": 100
   },
+  "admin": {
+    "seed": ""
+  },
   "shutdown_timeout": "10s"
 }

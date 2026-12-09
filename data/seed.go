@@ -1,0 +1,244 @@
+package data
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+	"uuid"
+
+	"github.com/standards-lab/go-database/admin"
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/query"
+
+	"github.com/JaimeStill/spike-access-model/sdk/access"
+)
+
+const (
+	seedLock    = "seed"
+	subjectsKey = "subjects"
+	grantsKey   = "grants"
+)
+
+var (
+	//go:embed seeds/*.json
+	seedFiles embed.FS
+
+	//go:embed statements/*.sql
+	seedStatements embed.FS
+)
+
+// Seed is one domain's part of the named states: the rows a state file
+// holds under Key, whose table and statements are the domain's own.
+type Seed interface {
+	// Key names the domain's rows in a state file and in the seed's counts.
+	Key() string
+	// Apply adds each of rows, the state's JSON under Key, with its resource,
+	// leaves what is already there as it is, and returns how many of the
+	// domain's rows it added.
+	Apply(ctx context.Context, tx *SeedTx, rows json.RawMessage) (int, error)
+}
+
+// SeedTx is the transaction a state is applied in.
+type SeedTx struct {
+	*sqlate.Tx
+	seeder *Seeder
+}
+
+// AddResource adds a resource as access.Store's AddResource does, unless
+// its ID is already in use, which is no error here.
+func (tx *SeedTx) AddResource(ctx context.Context, resource access.Resource) error {
+	s := tx.seeder
+	_, err := addMissing(ctx, tx.Tx, s.hasResource, query.Args{"id": resource.ID.String()}, func() error {
+		return s.access.AddResource(ctx, tx.Tx, resource)
+	})
+	return err
+}
+
+// Seeder applies the named states, each a file under seeds/, and is the
+// admin service's Seeder. A state holds subjects and grants, which the
+// Seeder adds through sdk/access, and each domain's rows, which the domain's
+// [Seed] adds.
+type Seeder struct {
+	db          *Database
+	access      *access.Store
+	seeds       []Seed
+	lock        query.Statement
+	hasSubject  query.Rows[int64]
+	hasResource query.Rows[int64]
+	hasGrant    query.Rows[int64]
+}
+
+// NewSeeder builds the Seeder over the domains' seeds, in the order their
+// tables depend on each other, and registers its own statements for the
+// startup check. It performs no I/O.
+func NewSeeder(db *Database, store *access.Store, seeds ...Seed) *Seeder {
+	stmts := db.Catalog.MustCompile(seedStatements, "statements", db.Dialect())
+	db.Register("seed", stmts)
+	return &Seeder{
+		db:          db,
+		access:      store,
+		seeds:       seeds,
+		lock:        stmts.Statement("lock"),
+		hasSubject:  stmts.Statement("has_subject").Scan(query.Scalar[int64]),
+		hasResource: stmts.Statement("has_resource").Scan(query.Scalar[int64]),
+		hasGrant:    stmts.Statement("has_grant").Scan(query.Scalar[int64]),
+	}
+}
+
+// Verify is [Database.Verify]: the admin service checks every registered
+// store's statements through its Seeder.
+func (s *Seeder) Verify(ctx context.Context) error { return s.db.Verify(ctx) }
+
+// States lists the state files by name, sorted.
+func (s *Seeder) States() []string {
+	entries, err := seedFiles.ReadDir("seeds")
+	if err != nil {
+		panic(fmt.Sprintf("data: %v", err))
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = strings.TrimSuffix(e.Name(), ".json")
+	}
+	return names
+}
+
+// Seed applies the named state in one transaction, which a failure rolls
+// back: the subjects, each domain's rows, then the grants. It adds what is
+// missing, leaves every existing row as it is, and returns how many rows it
+// added under each key. Instances that seed at once take turns. A name with
+// no file is admin.ErrUnknownState, and a key nothing reads is an error;
+// both are refused before any I/O.
+func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
+	state, err := s.read(name)
+	if err != nil {
+		return nil, err
+	}
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (admin.Seeded, error) {
+		if _, err := s.lock.Exec(ctx, tx, query.Args{"name": seedLock}); err != nil {
+			return nil, err
+		}
+		added := admin.Seeded{}
+		for _, part := range s.parts() {
+			rows, ok := state[part.Key()]
+			if !ok {
+				continue
+			}
+			n, err := part.Apply(ctx, &SeedTx{Tx: tx, seeder: s}, rows)
+			if err != nil {
+				return nil, fmt.Errorf("%s %s: %w", name, part.Key(), err)
+			}
+			added[part.Key()] = n
+		}
+		return added, nil
+	}, nil)
+}
+
+func (s *Seeder) parts() []Seed {
+	return slices.Concat([]Seed{subjects{}}, s.seeds, []Seed{grants{}})
+}
+
+func (s *Seeder) read(name string) (map[string]json.RawMessage, error) {
+	file, err := seedFiles.ReadFile("seeds/" + name + ".json")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %q", admin.ErrUnknownState, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var state map[string]json.RawMessage
+	if err := json.Unmarshal(file, &state); err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	for _, key := range slices.Sorted(maps.Keys(state)) {
+		if !slices.ContainsFunc(s.parts(), func(part Seed) bool { return part.Key() == key }) {
+			return nil, fmt.Errorf("%s: nothing reads %q", name, key)
+		}
+	}
+	return state, nil
+}
+
+// SeedRows decodes the rows a state holds under one key, refusing a field T
+// does not have.
+func SeedRows[T any](rows json.RawMessage) ([]T, error) {
+	var out []T
+	d := json.NewDecoder(bytes.NewReader(rows))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+type subjects struct{}
+
+func (subjects) Key() string { return subjectsKey }
+
+func (subjects) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		ID   uuid.UUID   `json:"id"`
+		Kind access.Kind `json:"kind"`
+		Name string      `json:"name"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		n, err := addMissing(ctx, tx.Tx, s.hasSubject, query.Args{"id": r.ID.String()}, func() error {
+			return s.access.AddSubject(ctx, tx.Tx, access.Subject{ID: r.ID, Kind: r.Kind})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+type grants struct{}
+
+func (grants) Key() string { return grantsKey }
+
+func (grants) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := SeedRows[struct {
+		SubjectID  uuid.UUID  `json:"subject_id"`
+		Role       string     `json:"role"`
+		ResourceID *uuid.UUID `json:"resource_id"`
+	}](raw)
+	if err != nil {
+		return 0, err
+	}
+	s, added := tx.seeder, 0
+	for _, r := range rows {
+		args := query.Args{"subject_id": r.SubjectID.String(), "role": r.Role, "resource_id": nil}
+		if r.ResourceID != nil {
+			args["resource_id"] = r.ResourceID.String()
+		}
+		n, err := addMissing(ctx, tx.Tx, s.hasGrant, args, func() error {
+			return s.access.AddGrant(ctx, tx.Tx, access.Grant{SubjectID: r.SubjectID, Role: r.Role, ResourceID: r.ResourceID})
+		})
+		if err != nil {
+			return 0, fmt.Errorf("%s to %s: %w", r.Role, r.SubjectID, err)
+		}
+		added += n
+	}
+	return added, nil
+}
+
+func addMissing(ctx context.Context, tx *sqlate.Tx, has query.Rows[int64], args query.Args, add func() error) (int, error) {
+	n, err := has.One(ctx, tx, args)
+	if err != nil || n > 0 {
+		return 0, err
+	}
+	if err := add(); err != nil {
+		return 0, err
+	}
+	return 1, nil
+}

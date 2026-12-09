@@ -44,7 +44,7 @@ func findDocument(t *testing.T, c *webtest.Client, id string) document {
 }
 
 func TestDocuments_CreateReadAndConflict(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	acme := createUnit(t, c, nil, "Acme")
 	for name, title := range map[string]string{
 		"a title":           "Plan",
@@ -67,7 +67,7 @@ func TestDocuments_CreateReadAndConflict(t *testing.T) {
 }
 
 func TestDocuments_InvalidInputIs400(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	acme := createUnit(t, c, nil, "Acme")
 	id := createDocument(t, c, acme, "Plan")
 
@@ -90,7 +90,7 @@ func TestDocuments_InvalidInputIs400(t *testing.T) {
 }
 
 func TestDocuments_ListPagesWithTheExactTotal(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	parent := createUnit(t, c, nil, "parent")
 	child := createUnit(t, c, parent, "child")
 	empty := createUnit(t, c, child, "empty")
@@ -144,7 +144,7 @@ func documentIDs(documents []document) []string {
 }
 
 func TestDocuments_RenameNeedsTheCurrentVersion(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	acme := createUnit(t, c, nil, "Acme")
 	id := createDocument(t, c, acme, "Plan")
 	other := createDocument(t, c, acme, "Plan")
@@ -177,7 +177,7 @@ func TestDocuments_RenameNeedsTheCurrentVersion(t *testing.T) {
 }
 
 func TestDocuments_OneOfTheRenamesAtAVersionWins(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := startWithOperator(t, integration.Database(t))
 	c := s.Client()
 	id := createDocument(t, c, createUnit(t, c, nil, "Acme"), "Plan")
 

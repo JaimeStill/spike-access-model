@@ -23,6 +23,7 @@ import (
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-web-sdk"
 	mw "github.com/standards-lab/go-web-sdk/middleware"
+	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/internal/app"
@@ -260,11 +261,36 @@ func TestRun_UnreachableDatabaseStopsTheStart(t *testing.T) {
 	wantStartupFailure(t, run(t, app.New(configtest.Config(t), buf), buf), "database")
 }
 
+func TestRun_AppliesTheConfiguredSeed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		seed     string
+		script   []sqltest.Response
+		mentions []string
+	}{
+		"a state whose transaction fails": {
+			"demo",
+			append(apptest.SchemaCurrent(), sqltest.Response{Err: errors.New("lock unavailable")}),
+			[]string{"schema: seed: ", "lock unavailable"},
+		},
+		"a state that does not exist": {"nope", nil, []string{"schema: unknown state: ", "nope"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := configtest.Config(t)
+			cfg.Admin.Seed = new(tc.seed)
+			buf := &syncBuffer{}
+			a := app.New(cfg, buf)
+			apptest.ScriptDatabase(t, a, tc.script...)
+			wantStartupFailure(t, run(t, a, buf), tc.mentions...)
+		})
+	}
+}
+
 func TestRun_StatementNotMatchingTheSchemaStopsTheStart(t *testing.T) {
 	for statement, text := range map[string]string{
 		"access: query: add_resource":    "INSERT INTO access_resource (",
 		"unit: query: create":            "INSERT INTO unit",
 		"unit: query: unit_view":         "FROM unit",
+		"seed: query: has_grant":         "FROM access_grant",
 		"document: query: create":        "INSERT INTO document",
 		"document: query: document_view": "SELECT id, unit_id, title",
 		"document: query: rename":        "UPDATE document",

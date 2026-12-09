@@ -4,7 +4,8 @@
 //
 // The package's API:
 //
-//   - [Service], built by [New]: the domain's operations, one per endpoint.
+//   - [Service], built by [New]: the domain's operations, one per endpoint,
+//     and [Service.Seed], its part of the named states.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Unit]: the read shape.
 //   - [CreateUnit]: the create command's input, which validates itself.

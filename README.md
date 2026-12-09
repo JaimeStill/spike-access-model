@@ -20,6 +20,10 @@ cp secrets.example.json secrets.json
 mise run serve
 ```
 
+`mise run serve` uses the local configuration, whose `admin.seed` adds the `demo` units, documents,
+people, machine, and grants in `data/seeds/demo.json` at every start. It leaves rows that already
+exist as they are.
+
 In a second terminal, also at the root, build `warden` and choose a caller. Any UUID will do:
 
 ```sh

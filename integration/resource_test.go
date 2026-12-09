@@ -59,7 +59,7 @@ func placed(t *testing.T, db *pgtest.Database, query string) map[string]resource
 
 func TestResources_EachCreateWritesBothRowsOrNeither(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db}).Client()
+	c := startWithOperator(t, db).Client()
 	acme := createUnit(t, c, nil, "Acme")
 	sales := createUnit(t, c, acme, "Sales")
 	plan := createDocument(t, c, sales, "Plan")
@@ -68,7 +68,7 @@ func TestResources_EachCreateWritesBothRowsOrNeither(t *testing.T) {
 		sales: {parent: acme, container: true},
 		plan:  {parent: sales},
 	}
-	assertStored := func(t *testing.T) {
+	assertBothStored := func(t *testing.T) {
 		t.Helper()
 		if got := unitsAndDocuments(t, db); !maps.Equal(got, want) {
 			t.Errorf("units and documents = %v, want %v", got, want)
@@ -77,7 +77,7 @@ func TestResources_EachCreateWritesBothRowsOrNeither(t *testing.T) {
 			t.Errorf("resources = %v, want %v", got, want)
 		}
 	}
-	assertStored(t)
+	assertBothStored(t)
 
 	const (
 		taken    = "a unit with that name already exists under the same parent"
@@ -100,14 +100,14 @@ func TestResources_EachCreateWritesBothRowsOrNeither(t *testing.T) {
 			if p := c.Post(t, tc.path, tc.body, asCaller).Problem(t, http.StatusConflict); p.Detail != tc.detail {
 				t.Errorf("detail = %q, want %q", p.Detail, tc.detail)
 			}
-			assertStored(t)
+			assertBothStored(t)
 		})
 	}
 }
 
 func TestResources_TheDatabaseRefusesARowItsResourceDisagreesWith(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db}).Client()
+	c := startWithOperator(t, db).Client()
 	acme := createUnit(t, c, nil, "Acme")
 	globex := createUnit(t, c, nil, "Globex")
 
