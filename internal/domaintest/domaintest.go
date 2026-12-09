@@ -82,15 +82,6 @@ func ParentRefused() sqltest.Response {
 	}}
 }
 
-// Ops returns the kind of each call rec recorded, in order.
-func Ops(rec *sqltest.Recorder) []sqltest.Op {
-	var ops []sqltest.Op
-	for _, call := range rec.Calls() {
-		ops = append(ops, call.Op)
-	}
-	return ops
-}
-
 // Violation returns the response of a statement that breached a constraint
 // of the given class, such as sqlate.ErrUniqueViolation.
 func Violation(class error) sqltest.Response {

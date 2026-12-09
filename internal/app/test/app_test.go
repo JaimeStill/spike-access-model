@@ -261,7 +261,7 @@ func TestRun_UnreachableDatabaseStopsTheStart(t *testing.T) {
 	wantStartupFailure(t, run(t, app.New(configtest.Config(t), buf), buf), "database")
 }
 
-func TestRun_AppliesTheConfiguredSeed(t *testing.T) {
+func TestRun_ASeedThatFailsStopsTheStart(t *testing.T) {
 	for name, tc := range map[string]struct {
 		seed     string
 		script   []sqltest.Response

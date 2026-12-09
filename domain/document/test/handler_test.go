@@ -89,7 +89,7 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 			if got := rec.Header().Get("Location"); got != "/documents/"+documentID {
 				t.Errorf("Location = %q, want the document's path", got)
 			}
-			if got, want := domaintest.Ops(db), []sqltest.Op{sqltest.OpBegin, sqltest.OpExec, sqltest.OpQuery, sqltest.OpCommit}; !slices.Equal(got, want) {
+			if got, want := db.Ops(), []sqltest.Op{sqltest.OpBegin, sqltest.OpExec, sqltest.OpQuery, sqltest.OpCommit}; !slices.Equal(got, want) {
 				t.Fatalf("calls = %v, want the resource and the document in one transaction, %v", got, want)
 			}
 			resource, created := db.Calls()[1].Args, db.Calls()[2].Args
@@ -113,7 +113,7 @@ func TestCreate_ARefusalRollsTheTransactionBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t, responses...)
 			domaintest.Send(h, "POST", "/documents", `{"unit_id":"`+unitID+`","title":"Plan"}`)
-			if ops := domaintest.Ops(db); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
+			if ops := db.Ops(); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
 				t.Errorf("calls = %v, want a rollback and no commit", ops)
 			}
 		})
