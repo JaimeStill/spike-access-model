@@ -13,17 +13,17 @@ the groups that contain it. A resource with no labels blocks no one. A label app
 resource, so a labeled unit blocks nothing beneath it. The service labels documents only.
 
 Label sets, labels, and the labels each subject holds live in [`sdk/access`](../sdk/access/), which
-names no unit or document. The service has no route that adds or removes them. The `demo` data adds
-them through `sdk/access`'s Go functions: `Store.AddLabelSet`, `Store.AddLabel`,
-`Store.AddSubjectLabel`, and `Store.AddResourceLabel`. Each validates before it writes, and refuses,
-with its own error, a row that already exists, a missing set, label, subject, or resource, and a
-mode other than `all` or `any`. `Store.AddLabelSet` checks the mode in Go before any statement, then
-whether the name is in use. The others run one check statement that finds the missing references
-first, then the row that already exists: a missing subject or resource before a missing label, and
-a missing set or label before a row already there. So a label in a missing set is refused as a
-missing set, even when a label of that name exists, and a set of a name in use with a bad mode is
-refused for its mode. A refusal writes nothing and leaves the caller's transaction usable. The seed
-checks each row before it adds it, so a second start adds nothing.
+names no unit or document. The service has no route that adds or removes them, so the `demo` data
+adds them through `sdk/access`'s Go functions `Store.AddLabelSet`, `Store.AddLabel`,
+`Store.AddSubjectLabel`, and `Store.AddResourceLabel`.
+
+Each function validates before it writes. It refuses, with its own error, a row that already exists,
+a missing set, label, subject, or resource, and a mode other than `all` or `any`. It checks the
+references before the row, so `Store.AddLabel` refuses a label in a missing set as a missing set,
+even when a label of that name exists. `Store.AddLabelSet` checks the mode in Go before it checks the
+name, so it refuses a bad mode even when the name is in use. Each function's documentation gives its
+order of checks. A refusal writes nothing and leaves the caller's transaction usable. The seed checks
+each row before it adds it, so a second start adds nothing.
 
 ## The schema it adds
 
@@ -34,11 +34,12 @@ checks each row before it adds it, so a second start adds nothing.
 | `access_subject_label` | each label a person, a machine, or a group holds (the same migration) |
 | `access_resource_label` | each label on a resource (the same migration) |
 
-The constraints back the checks up: the database refuses a name already in use, a held or resource
-label already there, a mode other than `all` or `any`, a label in a set that doesn't exist, and a
-held or resource label that names a missing subject, resource, or label. Only a row another
-transaction changes between a check and its write reaches them, and that refusal aborts the
-caller's transaction. The primary keys read a resource's labels and a subject's labels.
+The tables' constraints repeat the functions' checks. The database refuses a name already in use, a
+held or resource label already there, a mode other than `all` or `any`, a label in a set that
+doesn't exist, and a held or resource label that names a missing subject, resource, or label. A
+write fails on a constraint only when another transaction changes the rows between the function's
+check and its write, and that refusal aborts the caller's transaction. The primary keys serve the
+lookups of a resource's labels and of a subject's labels.
 
 The service's [own migration](../data/migrations/0004_label.up.sql) adds the capability
 `spike.document.label` and the role `labeler`, which holds unit read, document read, and document
@@ -85,14 +86,15 @@ document's labels. Each includes the predicate, so the scope-inclusion check cov
 - **An unknown label** gets `409 Conflict` with the detail "the label does not exist", but only for
   a caller who may label the document.
 - **A label already on the document** gets `409 Conflict` from the `PUT`, with the detail "the
-  document already carries the label". **A label not on it** gets `409 Conflict` from the
-  `DELETE`, with the detail "the document does not carry the label". Both only for a caller who may
-  label the document.
+  document already carries the label", and **a label not on it** gets `409 Conflict` from the
+  `DELETE`, with the detail "the document does not carry the label". Each goes only to a caller who
+  may label the document.
 - **A malformed request** gets `400`: an ID that isn't a UUID, or a label that isn't UTF-8 or holds
   a NUL character.
 - **A change** applies from the next read and leaves the document's version as it is. The service
-  checks the caller, the label, and whether the document carries it before it writes; a change
-  another overtakes between the check and the write gets the answer the check would give then.
+  checks the caller, the label, and whether the document carries it before it writes. When another
+  request changes them between the check and the write, the service checks again and answers the
+  refusal it finds, or else the `409` for a label already on the document or not on it.
 - **A labeler needn't hold the label it adds.** Adding a label it lacks hides the document from it,
   and it can't take the label off again.
 
@@ -263,6 +265,9 @@ shows each caller's document list with the labels in place.
   command.
 - **Labels aren't inherited.** A label on a unit blocks nothing beneath it, and the API labels
   documents only.
+- **No test runs two transactions against the label functions.** A constraint refuses a row that
+  another transaction adds between a function's check and its write, and that refusal aborts the
+  caller's transaction; no test drives it.
 - **The cost of the label step isn't covered here.** The planned `measurement` task times it within
   the predicate.
 - **A label nobody holds can hide a document from everyone.** A labeler who adds a label it lacks

@@ -30,8 +30,9 @@ capability, so a later sharer can't remove the label that blocks a reader.
 *Labels in sdk/access*
 1. A label set has a name and a mode, `all` or `any`, and each label belongs to one set. sdk/access's
    Go functions add a label set, add a label to a set, give a label to a person, machine, or group,
-   and put a label on a resource. Each leaves alone what is already there. Each refuses, with its own
-   error, a missing set, label, subject, or resource, and a mode other than `all` or `any`.
+   and put a label on a resource. Each validates before it writes, and refuses, with its own error,
+   a row that already exists, a missing set, label, subject, or resource, and a mode other than `all`
+   or `any`.
 2. A caller holds its own labels and those of every group containing it, at any depth. A caller ID
    naming a group holds that group's labels and those of the groups containing it.
 3. A caller passes a resource when it passes every set present on it. It must hold all of the
@@ -50,7 +51,9 @@ capability, so a later sharer can't remove the label that blocks a reader.
    read, document read, and document label. `operator` gains document label. `reader` and `editor`
    don't.
 8. `PUT /api/documents/{id}/labels/{label}` adds a label and `DELETE` removes it.
-   - Each answers 204 whether or not anything changed, and neither changes the document's version.
+   - Each answers 204 when it changes the document's labels, and neither changes its version.
+   - Adding a label the document already carries gets 409 "the document already carries the
+     label", and removing one it doesn't carry gets 409 "the document does not carry the label".
    - A caller who can't label the document gets 404 for any label name. That covers no capability,
      being blocked by a label, and a document that doesn't exist.
    - An unknown label gets 409 with the detail "the label does not exist", but only for a caller who
@@ -120,13 +123,12 @@ development database.
 
 ## Progress
 
-slices 5/5 committed · standards — · spec — · editor —
+slices 5/5 committed · redirect 3 commits · standards ✓ · spec ✓ · editor ✓
+- redirect, after review: every command validates first, and adding what already exists fails validation; all four label functions and both label routes too? yes (round 5): behaviors 1 and 8 rewritten.
 
 ## Decisions
 
 - setup: `sdk/access` owns the `access_resource` table, whose IDs units and documents reuse, and one grant table references it; rejected a grant table per domain, which ties sharing and labels to each domain's tables; departs from the `unit_grant` table in `auth-strategy.md` §3; `answer` reports it.
-- setup: a label belongs to a named set marked `all` or `any`, and a reader must pass every set present on a document: all its labels from an `all` set, at least one from an `any` set; rejected one required and one any-of collection per document, where two any-of rules could satisfy each other.
-- setup: people, machines, and groups can hold labels.
 - setup: share and revoke need the `share` capability, and changing a document's labels needs the separate `label` capability, so a sharer can't remove the label that blocks a reader.
 - setup: 1 million documents, also measured at 100,000, with no pass bar beforehand; the architect sets any limits from `measurement`'s results.
 - foundation: `Dev-Subject` carries the subject's UUID; rejected a readable name, which needs a unique column and a lookup on every request, adding to the measured latency.
@@ -143,7 +145,7 @@ slices 5/5 committed · standards — · spec — · editor —
 - grants: the database doesn't refuse a root unit whose resource has a parent, so if `dataset` inserts rows without the service's create, it must keep the two parents equal itself.
 - grants: an empty page past the first carries no total, by sqlate's rule, and `dataset`'s expected totals must allow for it.
 - groups: a group is a third subject kind, so the grant table's one subject column holds people, machines, and groups; rejected a group table, which needs a second nullable holder column wherever a group can hold; departs from `auth-strategy.md` §3's two kinds; `answer` reports it.
-- groups: a membership that would form a cycle is refused, and nesting changes take turns under a transaction lock that relies on READ COMMITTED; rejected storing cycles, which SpiceDB doesn't support and which give every group in one the same members.
+- groups: a membership that would form a cycle is refused, because SpiceDB doesn't support cycles; `spicedb` relies on the data having none.
 - groups: the group closure lists only groups within groups, and reads join the caller's direct memberships to it; rejected listing every person and machine under each group, which simplifies reads but makes nesting a large group write a row per member; `measurement` times this design.
 - groups: a startup setting selects the recursive or the closure form, both published under `access.scope` with the same parameters, defaulting to recursive until `measurement` reports; rejected running the second form only in `sdk/access`'s tests.
 - groups: every membership change maintains the closure, in statements apart from the membership row, whichever form runs; rejected upkeep only under the closure form, where switching forms could restore removed access; `measurement` subtracts the upkeep from the recursive form's change cost.
@@ -151,9 +153,10 @@ slices 5/5 committed · standards — · spec — · editor —
 - groups: a caller ID naming a group gets the group's grants, with no lookup of the caller's kind in the predicate; rejected refusing it, which adds a subject lookup to every statement, as the `grants` latency decisions rejected; go-auth's identity link must never resolve to a group, and `answer` reports it.
 - groups: the group closure holds each group's pair with itself, which `AddSubject` writes for a group, and the closure form's cycle check and scope depend on it; if `dataset` bulk-loads groups or memberships without the Go functions, it must write each group's self pair and the closure rows itself.
 - labels: the label step sits inside `access.scope` after `held`, word for word in both forms, so it blocks every capability in every statement including the predicate; rejected a second pattern beside scope, which walks memberships twice; `measurement` times labels within the predicate.
-- labels: a label applies only to its own resource, and the service labels documents only; rejected inheritance down the resource closure, which joins it for every candidate.
 - labels: a caller holds its own labels and those of every group containing it at any depth; `dataset`'s expected results and `spicedb`'s schema follow the same rule.
-- labels: a document's labels change through idempotent `PUT` and `DELETE /api/documents/{id}/labels/{label}`, with no version, under `spike.document.label`; a refused caller gets 404, and an unknown label 409 only for a caller who may label; rejected replacing the whole list under If-Match.
+- labels: a document's labels change through `PUT` and `DELETE /api/documents/{id}/labels/{label}`, with no version, under `spike.document.label`; a refused caller gets 404, and an unknown label, a label already carried, or one not carried gets 409 only for a caller who may label; rejected replacing the whole list under If-Match.
+- labels: every command validates before it writes, and adding a row that already exists fails validation with its own error, never a silent no-op; `management` and `sharing` follow it.
+- labels: `AddGrant` and `AddMembership` still leave an existing row as it is with no error, so the seeder checks each grant and membership first (`data/statements/has_*.sql`); both owe the validate-first refusal, which `management` adds when its routes expose them.
 - labels: `labeler` and `operator` carry `spike.document.label`, and `editor` and the roles `sharing` gives `share` don't, so a sharer can't remove a blocking label; a labeler needn't hold a label to change it.
 - labels: label sets, labels, and held labels come from the seed and sdk/access's Go functions until `management` adds their routes; the document-label routes emit nothing until `events`.
 - labels: `management` is its own task after `labels`: a package beside sdk/access imports go-web-sdk and publishes a route group any service mounts for subjects, groups, memberships, grants, and labels; sdk/access keeps to the standard library and sqlate; the same predicate authorizes it, on the resource or an ancestor, or service-wide for what isn't a resource; rejected each service writing its own routes, and an unauthorized `/admin` mount.

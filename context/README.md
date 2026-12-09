@@ -64,7 +64,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **dataset** (planned): the generated data at both sizes, and the expected results computed
   independently of the SQL
 - **measurement** (planned): latency and query plans by kind of reader
-- **spicedb** (planned): the SpiceDB version, bulk loaded from the same data
+- **spicedb** (planned): the SpiceDB version, the only store of grants, memberships, and labels,
+  loaded from the same generated data
 
 ## Prior art
 

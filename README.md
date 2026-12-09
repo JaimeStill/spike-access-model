@@ -7,7 +7,7 @@ and the evidence it needs.
 The service stores organization units, which nest, and documents, each in one unit. `warden` is the
 command-line client for its API. Every API request names its caller by UUID. Lists, their totals,
 and single reads show only what the caller's grants let it read, and a create or a rename needs a
-grant that allows it. A label on a document blocks a caller who doesn't hold the labels it needs,
+grant that allows it. A document's labels block a caller that doesn't hold the labels they require,
 whatever its grants. Creating something gives its creator no grant.
 
 ## Run it
@@ -101,8 +101,9 @@ done
 
 Each line is one caller's total, then the titles. Dave's grants overlap, and Frank reaches Staff's
 grant through both of On call's groups. Each document still appears and counts once. Labels block
-Payroll from Carol, Dave, and the Finance reporter, and Runbook from Dave, whose grants reach both.
-Frank, Grace, and Hana hold `hr` and `finance`, through Finance staff or their own:
+Payroll from Carol, Dave, and the Finance reporter, and Runbook from Dave, although their grants
+reach those documents. Frank, Grace, and Hana read Payroll because they hold `hr` and `finance`,
+Frank and Grace through Finance staff and Hana as her own:
 
 ```text
 [3,"Roadmap","Runbook","Backup plan"]

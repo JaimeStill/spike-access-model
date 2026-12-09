@@ -17,8 +17,8 @@ and the grant is one of these:
 - on the resource's parent, or any ancestor of that parent
 - service-wide
 
-The subject must also pass the labels on the resource. A label blocks a subject that doesn't hold
-the labels it needs, whichever grant reaches the resource. [Label sets](label-sets.md) explains
+The subject must also pass the resource's labels, which block a subject that doesn't hold the
+labels they require, whichever grant reaches the resource. [Label sets](label-sets.md) explains
 the rule and its step in the predicate.
 
 The predicate is a sqlate pattern, [`scope.sql`](../sdk/access/patterns/scope.sql): SQL text that
