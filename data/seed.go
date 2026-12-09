@@ -20,12 +20,6 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-const (
-	seedLock    = "seed"
-	subjectsKey = "subjects"
-	grantsKey   = "grants"
-)
-
 var (
 	//go:embed seeds/*.json
 	seedFiles embed.FS
@@ -121,7 +115,7 @@ func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
 		return nil, err
 	}
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (admin.Seeded, error) {
-		if _, err := s.lock.Exec(ctx, tx, query.Args{"name": seedLock}); err != nil {
+		if _, err := s.lock.Exec(ctx, tx, query.Args{"name": "seed"}); err != nil {
 			return nil, err
 		}
 		added := admin.Seeded{}
@@ -178,7 +172,7 @@ func SeedRows[T any](rows json.RawMessage) ([]T, error) {
 
 type subjects struct{}
 
-func (subjects) Key() string { return subjectsKey }
+func (subjects) Key() string { return "subjects" }
 
 func (subjects) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
 	rows, err := SeedRows[struct {
@@ -204,7 +198,7 @@ func (subjects) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int
 
 type grants struct{}
 
-func (grants) Key() string { return grantsKey }
+func (grants) Key() string { return "grants" }
 
 func (grants) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
 	rows, err := SeedRows[struct {
