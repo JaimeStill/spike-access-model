@@ -47,6 +47,21 @@ var (
 	// ErrLabelMissing reports a label, given to a subject or put on a
 	// resource, that does not exist.
 	ErrLabelMissing = errors.New("the label does not exist")
+
+	// ErrLabelSetExists reports a label set whose name another already has.
+	ErrLabelSetExists = errors.New("a label set with that name already exists")
+
+	// ErrLabelExists reports a label whose name another already has, in
+	// any set.
+	ErrLabelExists = errors.New("a label with that name already exists")
+
+	// ErrSubjectLabelExists reports a label given to a subject that
+	// already holds it.
+	ErrSubjectLabelExists = errors.New("the subject already holds the label")
+
+	// ErrResourceLabelExists reports a label put on a resource that
+	// already carries it.
+	ErrResourceLabelExists = errors.New("the resource already carries the label")
 )
 
 var refusals = map[string]error{
@@ -61,10 +76,14 @@ var refusals = map[string]error{
 	"access_fk_grant_resource":           ErrResourceMissing,
 	"access_fk_membership_group":         ErrGroupRefused,
 	"access_fk_membership_member":        ErrSubjectMissing,
+	"access_pk_label_set":                ErrLabelSetExists,
 	"access_cc_label_set_mode":           ErrModeRefused,
+	"access_pk_label":                    ErrLabelExists,
 	"access_fk_label_set":                ErrLabelSetMissing,
+	"access_pk_subject_label":            ErrSubjectLabelExists,
 	"access_fk_subject_label_subject":    ErrSubjectMissing,
 	"access_fk_subject_label_label":      ErrLabelMissing,
+	"access_pk_resource_label":           ErrResourceLabelExists,
 	"access_fk_resource_label_resource":  ErrResourceMissing,
 	"access_fk_resource_label_label":     ErrLabelMissing,
 }

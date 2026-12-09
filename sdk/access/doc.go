@@ -28,6 +28,9 @@
 //   - [SubjectLabel]: one subject's label.
 //   - [ResourceLabel]: one label on one resource.
 //   - [ErrSubjectExists] and [ErrResourceExists]: an ID already in use.
+//   - [ErrLabelSetExists] and [ErrLabelExists]: a name already in use.
+//   - [ErrSubjectLabelExists] and [ErrResourceLabelExists]: a label the
+//     subject already holds or the resource already carries.
 //   - [ErrParentRefused]: a parent that can't contain the resource.
 //   - [ErrGroupRefused]: a membership in what isn't a group.
 //   - [ErrCycleRefused]: a membership that would make a group contain

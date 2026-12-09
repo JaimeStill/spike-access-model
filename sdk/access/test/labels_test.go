@@ -243,90 +243,133 @@ func TestScope_BothFormsAgreeOnLabels(t *testing.T) {
 	}
 }
 
-func TestLabels_TheSameAddTwiceIsOne(t *testing.T) {
-	w := filled(t)
-	subject := w.subject(t, access.Group)
-	adds := []struct {
-		table string
-		add   func(*sqlate.Tx) error
-	}{
-		{"access_label_set", func(tx *sqlate.Tx) error {
-			return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All})
-		}},
-		{"access_label_set", func(tx *sqlate.Tx) error {
-			return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.Any})
-		}},
-		{"access_label", func(tx *sqlate.Tx) error {
-			return w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"})
-		}},
-		{"access_subject_label", func(tx *sqlate.Tx) error {
-			return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: "hr"})
-		}},
-		{"access_resource_label", func(tx *sqlate.Tx) error {
-			return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: *w.id(t, "atlas"), Label: "hr"})
-		}},
-	}
-	for _, a := range adds {
-		for range 2 {
-			w.must(t, a.add)
+func TestLabels_RefuseWhatAlreadyExists(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := filledIn(t, form)
+		subject := w.subject(t, access.Group)
+		w.must(t, func(tx *sqlate.Tx) error {
+			return errors.Join(
+				w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All}),
+				w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "region", Mode: access.Any}),
+				w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"}),
+				w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: "hr"}),
+				w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: *w.id(t, "atlas"), Label: "hr"}),
+			)
+		})
+		for name, tc := range map[string]struct {
+			add  func(*sqlate.Tx) error
+			want error
+		}{
+			"a set of a name in use": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All})
+			}, access.ErrLabelSetExists},
+			"a set of a name in use, with the other mode": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.Any})
+			}, access.ErrLabelSetExists},
+			"a set of a name in use, with a mode other than all or any": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: "some"})
+			}, access.ErrModeRefused},
+			"a label of a name in use, in its set": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"})
+			}, access.ErrLabelExists},
+			"a label of a name in use, in another set": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "region"})
+			}, access.ErrLabelExists},
+			"a label of a name in use, in a set that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "department"})
+			}, access.ErrLabelSetMissing},
+			"a label the subject holds": {func(tx *sqlate.Tx) error {
+				return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: "hr"})
+			}, access.ErrSubjectLabelExists},
+			"a label the resource carries": {func(tx *sqlate.Tx) error {
+				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: *w.id(t, "atlas"), Label: "hr"})
+			}, access.ErrResourceLabelExists},
+		} {
+			t.Run(name, func(t *testing.T) {
+				if err := w.run(t, tc.add); !errors.Is(err, tc.want) {
+					t.Errorf("error = %v, want %v", err, tc.want)
+				}
+			})
 		}
-		if n := w.count(t, a.table); n != 1 {
-			t.Errorf("%s rows after adding one twice = %d, want 1", a.table, n)
+		for table, want := range map[string]int{"access_label_set": 2, "access_label": 1, "access_subject_label": 1, "access_resource_label": 1} {
+			if n := w.count(t, table); n != want {
+				t.Errorf("%s rows = %d, want %d", table, n, want)
+			}
 		}
-	}
-	var mode string
-	if err := w.db.Pool.QueryRow("SELECT mode FROM access_label_set WHERE name = 'clearance'").Scan(&mode); err != nil {
-		t.Fatalf("read the set: %v", err)
-	}
-	if mode != string(access.All) {
-		t.Errorf("mode after adding the set again as any = %q, want the first, all", mode)
-	}
+		var mode string
+		if err := w.db.Pool.QueryRow("SELECT mode FROM access_label_set WHERE name = 'clearance'").Scan(&mode); err != nil {
+			t.Fatalf("read the set: %v", err)
+		}
+		if mode != string(access.All) {
+			t.Errorf("mode after a refused add as any = %q, want the first, all", mode)
+		}
+	})
+}
+
+func TestLabels_AMissingSetLeavesTheTransactionUsable(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := filledIn(t, form)
+		w.must(t, func(tx *sqlate.Tx) error {
+			if err := w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"}); !errors.Is(err, access.ErrLabelSetMissing) {
+				t.Errorf("error = %v, want %v", err, access.ErrLabelSetMissing)
+			}
+			return errors.Join(
+				w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All}),
+				w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"}),
+			)
+		})
+		if n := w.count(t, "access_label"); n != 1 {
+			t.Errorf("access_label rows = %d, want 1", n)
+		}
+	})
 }
 
 func TestLabels_Refusals(t *testing.T) {
-	w := filled(t)
-	subject, unknown := w.subject(t, access.Human), uuid.New()
-	w.must(t, func(tx *sqlate.Tx) error {
-		return errors.Join(
-			w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All}),
-			w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"}),
-		)
-	})
-	for name, tc := range map[string]struct {
-		add  func(*sqlate.Tx) error
-		want error
-	}{
-		"a mode other than all or any": {func(tx *sqlate.Tx) error {
-			return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "region", Mode: "some"})
-		}, access.ErrModeRefused},
-		"no mode": {func(tx *sqlate.Tx) error {
-			return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "region"})
-		}, access.ErrModeRefused},
-		"a label in a set that doesn't exist": {func(tx *sqlate.Tx) error {
-			return w.store.AddLabel(t.Context(), tx, access.Label{Name: "emea", Set: "region"})
-		}, access.ErrLabelSetMissing},
-		"a label for a subject that doesn't exist": {func(tx *sqlate.Tx) error {
-			return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: unknown, Label: "hr"})
-		}, access.ErrSubjectMissing},
-		"a subject's label that doesn't exist": {func(tx *sqlate.Tx) error {
-			return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: "emea"})
-		}, access.ErrLabelMissing},
-		"a label on a resource that doesn't exist": {func(tx *sqlate.Tx) error {
-			return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: unknown, Label: "hr"})
-		}, access.ErrResourceMissing},
-		"a resource's label that doesn't exist": {func(tx *sqlate.Tx) error {
-			return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: *w.id(t, "atlas"), Label: "emea"})
-		}, access.ErrLabelMissing},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := w.run(t, tc.add); !errors.Is(err, tc.want) {
-				t.Errorf("error = %v, want %v", err, tc.want)
-			}
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := filledIn(t, form)
+		subject, unknown := w.subject(t, access.Human), uuid.New()
+		w.must(t, func(tx *sqlate.Tx) error {
+			return errors.Join(
+				w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "clearance", Mode: access.All}),
+				w.store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clearance"}),
+			)
 		})
-	}
-	for table, want := range map[string]int{"access_label_set": 1, "access_label": 1, "access_subject_label": 0, "access_resource_label": 0} {
-		if n := w.count(t, table); n != want {
-			t.Errorf("%s rows = %d, want %d", table, n, want)
+		for name, tc := range map[string]struct {
+			add  func(*sqlate.Tx) error
+			want error
+		}{
+			"a mode other than all or any": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "region", Mode: "some"})
+			}, access.ErrModeRefused},
+			"no mode": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: "region"})
+			}, access.ErrModeRefused},
+			"a label in a set that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.AddLabel(t.Context(), tx, access.Label{Name: "emea", Set: "region"})
+			}, access.ErrLabelSetMissing},
+			"a label for a subject that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: unknown, Label: "hr"})
+			}, access.ErrSubjectMissing},
+			"a subject's label that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: "emea"})
+			}, access.ErrLabelMissing},
+			"a label on a resource that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: unknown, Label: "hr"})
+			}, access.ErrResourceMissing},
+			"a resource's label that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: *w.id(t, "atlas"), Label: "emea"})
+			}, access.ErrLabelMissing},
+		} {
+			t.Run(name, func(t *testing.T) {
+				if err := w.run(t, tc.add); !errors.Is(err, tc.want) {
+					t.Errorf("error = %v, want %v", err, tc.want)
+				}
+			})
 		}
-	}
+		for table, want := range map[string]int{"access_label_set": 1, "access_label": 1, "access_subject_label": 0, "access_resource_label": 0} {
+			if n := w.count(t, table); n != want {
+				t.Errorf("%s rows = %d, want %d", table, n, want)
+			}
+		}
+	})
 }

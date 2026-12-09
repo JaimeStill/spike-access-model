@@ -1,7 +1,6 @@
---| tier: native
---| native: postgres — ON CONFLICT DO NOTHING. Ports: MERGE (SQL Server, Oracle), INSERT IGNORE (MySQL).
--- Adds a label to a set, or leaves a label of the same name as it is, in
--- the set it is in.
+--| tier: standard
+-- Adds a label to a set, when the set exists; otherwise it changes nothing.
 INSERT INTO access_label (name, set_name)
-VALUES ({{name}}, {{set_name}})
-ON CONFLICT (name) DO NOTHING
+SELECT {{name}}, s.name
+FROM access_label_set s
+WHERE s.name = {{set_name}}

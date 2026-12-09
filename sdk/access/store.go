@@ -19,8 +19,8 @@ var statementFiles embed.FS
 // checks no authority: the caller decides who may add what. It holds no
 // session; each method runs in the transaction it is given, so its rows
 // commit or roll back with the caller's own. A refusal the database raises
-// aborts that transaction; [ErrCycleRefused], found before any write,
-// leaves it usable.
+// aborts that transaction; [ErrCycleRefused] and [ErrLabelSetMissing],
+// found before any write, leave it usable.
 type Store struct {
 	stmts            *query.Statements
 	addSubject       query.Statement
@@ -191,39 +191,45 @@ func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership 
 	return err
 }
 
-// AddLabelSet adds a label set; a set of the same name is left as it is,
-// with the mode it has, with no error. A mode other than [All] or [Any] is
-// [ErrModeRefused].
+// AddLabelSet adds a label set. A mode other than [All] or [Any] is
+// [ErrModeRefused], and a name another set already has is
+// [ErrLabelSetExists]; a set that is both is [ErrModeRefused].
 func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) error {
 	_, err := s.addLabelSet.Exec(ctx, tx, query.Args{"name": set.Name, "mode": string(set.Mode)})
 	return classify(err)
 }
 
-// AddLabel adds a label to a set; a label of the same name is left as it
-// is, in the set it is in, with no error, whichever set the call names. A
-// new label in a set that does not exist is [ErrLabelSetMissing].
+// AddLabel adds a label to a set. A set that does not exist is
+// [ErrLabelSetMissing], found before any write, even when a label of the
+// same name exists; a name another label already has, in any set, is
+// [ErrLabelExists].
 func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error {
-	_, err := s.addLabel.Exec(ctx, tx, query.Args{"name": label.Name, "set_name": label.Set})
-	return classify(err)
+	added, err := s.addLabel.Exec(ctx, tx, query.Args{"name": label.Name, "set_name": label.Set})
+	if err != nil {
+		return classify(err)
+	}
+	if added == 0 {
+		return ErrLabelSetMissing
+	}
+	return nil
 }
 
-// AddSubjectLabel gives a label to a person, a machine, or a group; a label
-// the subject already holds is left as it is, with no error. The subject,
-// and every member it holds for at any depth, holds the label from the next
-// statement that reads it. A subject that does not exist is
-// [ErrSubjectMissing], and a label that does not exist is
-// [ErrLabelMissing].
+// AddSubjectLabel gives a label to a person, a machine, or a group. The
+// subject, and every member it holds for at any depth, holds the label
+// from the next statement that reads it. A subject that does not exist is
+// [ErrSubjectMissing], a label that does not exist is [ErrLabelMissing],
+// and a label the subject already holds is [ErrSubjectLabelExists].
 func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label SubjectLabel) error {
 	_, err := s.addSubjectLabel.Exec(ctx, tx, query.Args{"subject_id": label.SubjectID.String(), "label": label.Label})
 	return classify(err)
 }
 
-// AddResourceLabel puts a label on a resource; a label the resource already
-// carries is left as it is, with no error. From the next statement that
-// reads it, the scope pattern selects the resource only for a subject that
-// passes the label's set, and selects what lies beneath the resource as
-// before. A resource that does not exist is [ErrResourceMissing], and a
-// label that does not exist is [ErrLabelMissing].
+// AddResourceLabel puts a label on a resource. From the next statement
+// that reads it, the scope pattern selects the resource only for a subject
+// that passes the label's set, and selects what lies beneath the resource
+// as before. A resource that does not exist is [ErrResourceMissing], a
+// label that does not exist is [ErrLabelMissing], and a label the resource
+// already carries is [ErrResourceLabelExists].
 func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label ResourceLabel) error {
 	_, err := s.addResourceLabel.Exec(ctx, tx, query.Args{"resource_id": label.ResourceID.String(), "label": label.Label})
 	return classify(err)
