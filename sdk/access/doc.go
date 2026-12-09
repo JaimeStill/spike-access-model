@@ -28,7 +28,7 @@
 //   - [ErrCycleRefused]: a membership that would make a group contain
 //     itself.
 //   - [ErrSubjectMissing], [ErrRoleMissing], and [ErrResourceMissing]: a
-//     grant that names what doesn't exist.
+//     grant or a membership that names what doesn't exist.
 //
 // # The decision
 //

@@ -18,7 +18,8 @@ var (
 	// other resources, or is the resource itself.
 	ErrParentRefused = errors.New("the parent does not exist or can't contain other resources")
 
-	// ErrSubjectMissing reports a grant to a subject that does not exist.
+	// ErrSubjectMissing reports a grant to, or a membership of, a subject
+	// that does not exist.
 	ErrSubjectMissing = errors.New("the subject does not exist")
 
 	// ErrRoleMissing reports a grant of a role that does not exist.

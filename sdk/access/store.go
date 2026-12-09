@@ -21,19 +21,19 @@ var statementFiles embed.FS
 // aborts that transaction; [ErrCycleRefused], found before any write,
 // leaves it usable.
 type Store struct {
-	stmts           *query.Statements
-	addSubject      query.Statement
-	addGroupClosure query.Statement
-	addResource     query.Statement
-	addAncestors    query.Statement
-	addGrant        query.Statement
-	addMember       query.Statement
-	removeMember    query.Statement
-	lockNesting     query.Statement
-	linkNesting     query.Statement
-	unlinkNesting   query.Statement
-	relinkNesting   query.Statement
-	closesCycle     query.Rows[bool]
+	stmts            *query.Statements
+	addSubject       query.Statement
+	addGroupClosure  query.Statement
+	addResource      query.Statement
+	addAncestors     query.Statement
+	addGrant         query.Statement
+	addMembership    query.Statement
+	removeMembership query.Statement
+	lockNesting      query.Statement
+	linkNesting      query.Statement
+	unlinkNesting    query.Statement
+	relinkNesting    query.Statement
+	closesCycle      query.Rows[bool]
 }
 
 var cycleChecks = map[Form]string{Recursive: "closes_cycle", Closure: "closes_cycle_in_closure"}
@@ -48,19 +48,19 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 	}
 	stmts := query.MustCatalog().MustCompile(statementFiles, "statements", dialect)
 	return &Store{
-		stmts:           stmts,
-		addSubject:      stmts.Statement("add_subject"),
-		addGroupClosure: stmts.Statement("add_group_closure"),
-		addResource:     stmts.Statement("add_resource"),
-		addAncestors:    stmts.Statement("add_ancestors"),
-		addGrant:        stmts.Statement("add_grant"),
-		addMember:       stmts.Statement("add_membership"),
-		removeMember:    stmts.Statement("remove_membership"),
-		lockNesting:     stmts.Statement("lock_nesting"),
-		linkNesting:     stmts.Statement("link_nesting"),
-		unlinkNesting:   stmts.Statement("unlink_nesting"),
-		relinkNesting:   stmts.Statement("relink_nesting"),
-		closesCycle:     stmts.Statement(cycleCheck).Scan(query.Scalar[bool]),
+		stmts:            stmts,
+		addSubject:       stmts.Statement("add_subject"),
+		addGroupClosure:  stmts.Statement("add_group_closure"),
+		addResource:      stmts.Statement("add_resource"),
+		addAncestors:     stmts.Statement("add_ancestors"),
+		addGrant:         stmts.Statement("add_grant"),
+		addMembership:    stmts.Statement("add_membership"),
+		removeMembership: stmts.Statement("remove_membership"),
+		lockNesting:      stmts.Statement("lock_nesting"),
+		linkNesting:      stmts.Statement("link_nesting"),
+		unlinkNesting:    stmts.Statement("unlink_nesting"),
+		relinkNesting:    stmts.Statement("relink_nesting"),
+		closesCycle:      stmts.Statement(cycleCheck).Scan(query.Scalar[bool]),
 	}
 }
 
@@ -147,7 +147,7 @@ func (s *Store) AddMembership(ctx context.Context, tx *sqlate.Tx, membership Mem
 	if cycle {
 		return ErrCycleRefused
 	}
-	added, err := s.addMember.Exec(ctx, tx, args)
+	added, err := s.addMembership.Exec(ctx, tx, args)
 	if err != nil || !nesting || added == 0 {
 		return classify(err)
 	}
@@ -171,7 +171,7 @@ func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership 
 		return err
 	}
 	args := membershipArgs(membership)
-	removed, err := s.removeMember.Exec(ctx, tx, args)
+	removed, err := s.removeMembership.Exec(ctx, tx, args)
 	if err != nil || !nesting || removed == 0 {
 		return classify(err)
 	}
