@@ -95,25 +95,26 @@ func scriptDemo(rec *sqltest.Recorder, grants bool) {
 		rec.Queue(absent, scalar(false), wrote)
 	}
 	for range demoLabels {
-		rec.Queue(absent, checked("set_known", "taken"), wrote)
+		rec.Queue(absent, checked("taken", "set_known"), wrote)
 	}
 	for range demoSubjectLabels {
-		rec.Queue(absent, checked("subject_known", "label_known", "held"), wrote)
+		rec.Queue(absent, checked("held", "subject_known", "label_known"), wrote)
 	}
 	for range demoResourceLabels {
-		rec.Queue(absent, checked("resource_known", "label_known", "carried"), wrote)
+		rec.Queue(absent, checked("carried", "resource_known", "label_known"), wrote)
 	}
 	for range demoGrants {
 		rec.Queue(absent, wrote)
 	}
 }
 
-func checked(columns ...string) sqltest.Response {
-	row := make([]driver.Value, len(columns))
-	for i := range columns {
-		row[i] = i < len(columns)-1
+func checked(existing string, references ...string) sqltest.Response {
+	var row []driver.Value
+	for range references {
+		row = append(row, true)
 	}
-	return sqltest.Response{Columns: columns, Rows: [][]driver.Value{row}}
+	columns := append(slices.Clone(references), existing)
+	return sqltest.Response{Columns: columns, Rows: [][]driver.Value{append(row, false)}}
 }
 
 func TestSeed_AFailedPartRollsTheStateBack(t *testing.T) {

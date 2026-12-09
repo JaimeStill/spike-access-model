@@ -106,8 +106,8 @@ func (s *store) rename(ctx context.Context, subject caller.Subject, id string, v
 }
 
 type labelState struct {
-	Known   bool `json:"known"`
-	Carried bool `json:"carried"`
+	Known   bool `db:"known"`
+	Carried bool `db:"carried"`
 }
 
 func (s *store) changeLabel(ctx context.Context, subject caller.Subject, id, label string, adding bool) error {
