@@ -126,7 +126,7 @@ predicate are evidence for go-auth, not a commitment by it.
 
 ## Progress
 
-slices 0/6 committed · standards — · spec — · editor —
+slices 1/6 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -148,6 +148,7 @@ slices 0/6 committed · standards — · spec — · editor —
 - grants: subjects, unit grants, and service-wide grants come from the seed or `sdk/access`'s Go functions; rejected API routes and `warden` commands, which no evidence item asks for.
 - grants: a caller ID with no subject row is a caller with no grants; rejected a per-request lookup and the 403 `auth-strategy.md` §3 gives an unlinked subject; `answer` reports it.
 - grants: sqlate includes take no arguments, so the published predicate can't depend on a table alias, as the sample in the coordinator's `docs/auth-strategy.md` §2 does; `answer` reports it for go-auth.
+- grants: the predicate is three `UNION ALL` branches, fastest for narrow readers in single runs at 200,000 resources (0.1 to 0.5 ms a list) and slowest service-wide (about 330 ms); rejected one `OR` (about 130 ms service-wide, 40 ms narrow), distinct `UNION` (about 150 ms, 25 to 29 ms), and a correlated `EXISTS` (over 60 s at 10,000 direct grants); `measurement` looks at the service-wide list first.
 
 ## Pending edits
 
