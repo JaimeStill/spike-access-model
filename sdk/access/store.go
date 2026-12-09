@@ -200,8 +200,8 @@ func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) er
 }
 
 // AddLabel adds a label to a set; a label of the same name is left as it
-// is, in the set it is in, with no error. A set that does not exist is
-// [ErrLabelSetMissing].
+// is, in the set it is in, with no error, whichever set the call names. A
+// new label in a set that does not exist is [ErrLabelSetMissing].
 func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error {
 	_, err := s.addLabel.Exec(ctx, tx, query.Args{"name": label.Name, "set_name": label.Set})
 	return classify(err)

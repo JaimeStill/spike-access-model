@@ -23,9 +23,9 @@ type handler struct {
 // ID, the create, the rename, a PUT by ID that names the document's current
 // version in If-Match, and a document's labels: their list, a GET of
 // /{id}/labels, and a PUT and a DELETE of /{id}/labels/{label}, which put
-// the label on and take it off and answer 204. limits is the list's paging policy, and
-// logger records the cause of every 5xx the group sends. The group needs
-// caller.Require in front of it.
+// the label on and take it off and answer 204. limits is the list's paging
+// policy, and logger records the cause of every 5xx the group sends. The
+// group needs caller.Require in front of it.
 func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, limits: limits}
 	g := web.NewGroup("/documents")

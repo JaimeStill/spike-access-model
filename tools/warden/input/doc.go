@@ -1,6 +1,7 @@
 // Package input reads what the domains' commands are given: their IDs,
-// names, titles, and labels, and the list commands' flags. A command calls it from
-// its Validate, so input it refuses is a usage error and sends nothing.
+// names, titles, and labels, and the list commands' flags. A command calls
+// it from its Validate, so input it refuses is a usage error and sends
+// nothing.
 //
 // The package exports:
 //

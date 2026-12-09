@@ -18,8 +18,8 @@ var (
 	// other resources, or is the resource itself.
 	ErrParentRefused = errors.New("the parent does not exist or can't contain other resources")
 
-	// ErrSubjectMissing reports a grant to, or a membership of, a subject
-	// that does not exist.
+	// ErrSubjectMissing reports a grant to, a membership of, or a label
+	// given to a subject that does not exist.
 	ErrSubjectMissing = errors.New("the subject does not exist")
 
 	// ErrRoleMissing reports a grant of a role that does not exist.
@@ -33,7 +33,8 @@ var (
 	// itself, directly or through other groups.
 	ErrCycleRefused = errors.New("the membership would make a group contain itself")
 
-	// ErrResourceMissing reports a grant on a resource that does not exist.
+	// ErrResourceMissing reports a grant on, or a label put on, a resource
+	// that does not exist.
 	ErrResourceMissing = errors.New("the resource does not exist")
 
 	// ErrModeRefused reports a label set whose mode is neither [All] nor
