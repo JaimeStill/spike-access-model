@@ -137,22 +137,22 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 		"document label add": {
 			args: []string{"document", "label", "add", otherID, "hr"}, status: 204,
 			method: "PUT", path: "/api/documents/" + otherID + "/labels/hr",
-			stdout: "document " + otherID + " carries label \"hr\"\n",
+			stdout: "added label \"hr\" to document " + otherID + "\n",
 		},
 		"document label remove": {
 			args: []string{"document", "label", "remove", otherID, "hr"}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/hr",
-			stdout: "document " + otherID + " does not carry label \"hr\"\n",
+			stdout: "removed label \"hr\" from document " + otherID + "\n",
 		},
 		"document label add, a label that needs escaping": {
 			args: []string{"document", "label", "add", otherID, "r&d/east %"}, status: 204,
 			method: "PUT", path: "/api/documents/" + otherID + "/labels/r&d%2Feast%20%25",
-			stdout: "document " + otherID + " carries label \"r&d/east %\"\n",
+			stdout: "added label \"r&d/east %\" to document " + otherID + "\n",
 		},
 		"document label remove, a label of dots": {
 			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
-			stdout: "document " + otherID + " does not carry label \"...\"\n",
+			stdout: "removed label \"...\" from document " + otherID + "\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -419,6 +419,16 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"document", "label", "remove", otherID, "hr"}, http.StatusConflict,
 			`{"status":409,"detail":"the label does not exist"}`,
 			"warden document label remove: 409 Conflict: the label does not exist\n",
+		},
+		"a label already carried": {
+			[]string{"document", "label", "add", otherID, "hr"}, http.StatusConflict,
+			`{"status":409,"detail":"the document already carries the label"}`,
+			"warden document label add: 409 Conflict: the document already carries the label\n",
+		},
+		"a label not carried": {
+			[]string{"document", "label", "remove", otherID, "hr"}, http.StatusConflict,
+			`{"status":409,"detail":"the document does not carry the label"}`,
+			"warden document label remove: 409 Conflict: the document does not carry the label\n",
 		},
 		"a malformed label": {
 			[]string{"document", "label", "add", otherID, "hr"}, http.StatusBadRequest,

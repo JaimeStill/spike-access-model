@@ -38,7 +38,7 @@ type store struct {
 	renameGuard query.Guard
 	addLabel    query.Statement
 	removeLabel query.Statement
-	labelKnown  query.Rows[bool]
+	labelState  query.Rows[labelState]
 	labels      query.Rows[Label]
 }
 
@@ -54,7 +54,7 @@ func newStore(db *data.Database, resources *access.Store) *store {
 		renameGuard: stmts.Statement("rename").Guarded(stmts.Statement("version"), "version"),
 		addLabel:    stmts.Statement("add_label"),
 		removeLabel: stmts.Statement("remove_label"),
-		labelKnown:  stmts.Statement("label_known").Scan(query.Scalar[bool]),
+		labelState:  stmts.Statement("label_state").Scan(query.Scanner[labelState]()),
 		labels:      stmts.Statement("labels").Scan(query.Scanner[Label]()),
 	}
 	db.Register("document", s)
@@ -105,18 +105,41 @@ func (s *store) rename(ctx context.Context, subject caller.Subject, id string, v
 	return Identity{ID: id, Version: v}, nil
 }
 
-func (s *store) changeLabel(ctx context.Context, subject caller.Subject, id, label string, change query.Statement) error {
+type labelState struct {
+	Known   bool `json:"known"`
+	Carried bool `json:"carried"`
+}
+
+func (s *store) changeLabel(ctx context.Context, subject caller.Subject, id, label string, adding bool) error {
 	args := data.Scope(subject, labelCapability).With("id", id).With("label", label)
+	change, unchanged := s.removeLabel, ErrLabelNotCarried
+	if adding {
+		change, unchanged = s.addLabel, ErrLabelCarried
+	}
+	if err := s.checkLabel(ctx, args, adding); err != nil {
+		return err
+	}
 	n, err := change.Exec(ctx, s.db, args)
-	if err != nil || n > 0 {
-		return err
+	if errors.Is(err, sqlate.ErrUniqueViolation) || err == nil && n == 0 {
+		if err := s.checkLabel(ctx, args, adding); err != nil {
+			return err
+		}
+		return unchanged
 	}
-	known, err := s.labelKnown.One(ctx, s.db, args)
-	if err != nil {
+	return err
+}
+
+func (s *store) checkLabel(ctx context.Context, args query.Args, adding bool) error {
+	state, err := s.labelState.One(ctx, s.db, args)
+	switch {
+	case err != nil:
 		return err
-	}
-	if !known {
+	case !state.Known:
 		return ErrLabelMissing
+	case adding && state.Carried:
+		return ErrLabelCarried
+	case !adding && !state.Carried:
+		return ErrLabelNotCarried
 	}
 	return nil
 }

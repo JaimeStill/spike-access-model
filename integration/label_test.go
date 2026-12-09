@@ -126,14 +126,29 @@ func (o *organization) assertLabelChange(t *testing.T, change func(webtest.Heade
 	}
 }
 
+func (o *organization) assertLabelConflict(t *testing.T, change func(webtest.Header, string, string) *webtest.Response, caller webtest.Header, title, name, detail string) {
+	t.Helper()
+	before, labels := o.storedDocument(t, title), o.storedLabels(t, title)
+	if p := change(caller, o.id(t, title), name).Problem(t, http.StatusConflict); p.Detail != detail {
+		t.Errorf("%s %s: detail = %q, want %q", title, name, p.Detail, detail)
+	}
+	if got := o.storedLabels(t, title); !slices.Equal(got, labels) {
+		t.Errorf("%s: labels = %v, want them unchanged from %v", title, got, labels)
+	}
+	if after := o.storedDocument(t, title); !slices.Equal(after, before) {
+		t.Errorf("%s: document = %v, want it unchanged from %v", title, after, before)
+	}
+}
+
 func (o *organization) assertCannotLabel(t *testing.T, caller webtest.Header, title string) {
 	t.Helper()
 	id, labels := o.id(t, title), o.storedLabels(t, title)
+	names := append([]string{"hr", "amer", unknownLabel}, labels...)
 	for method, change := range map[string]func(webtest.Header, string, string) *webtest.Response{
 		"PUT":    func(c webtest.Header, id, name string) *webtest.Response { return o.addLabel(t, c, id, name) },
 		"DELETE": func(c webtest.Header, id, name string) *webtest.Response { return o.removeLabel(t, c, id, name) },
 	} {
-		for _, name := range []string{"hr", "amer", unknownLabel} {
+		for _, name := range names {
 			unknown := refused(t, change(caller, unknownID, name), http.StatusNotFound)
 			unknown.problem.Instance = labelPath(id, name)
 			assertSameAnswer(t, refused(t, change(caller, id, name), http.StatusNotFound), unknown)
@@ -153,12 +168,29 @@ func TestLabels_AddAndRemoveAnswer204AndLeaveTheVersion(t *testing.T) {
 		remove := func(c webtest.Header, id, name string) *webtest.Response { return o.removeLabel(t, c, id, name) }
 
 		o.assertLabelChange(t, add, labeler, "forecast", "hr", []string{"hr"})
-		o.assertLabelChange(t, add, labeler, "forecast", "hr", []string{"hr"})
 		o.assertLabelChange(t, add, labeler, "forecast", "finance", []string{"finance", "hr"})
 		o.assertLabelChange(t, remove, labeler, "forecast", "hr", []string{"finance"})
-		o.assertLabelChange(t, remove, labeler, "forecast", "hr", []string{"finance"})
 		o.assertLabelChange(t, remove, labeler, "forecast", "finance", nil)
-		o.assertLabelChange(t, remove, labeler, "pipeline", "emea", nil)
+	})
+}
+
+func TestLabels_ARepeatedChangeIs409ForACallerWhoMayLabel(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		o := labeledUnder(t, form)
+		labeler := o.caller(t, access.Human, held{"labeler", "sales"})
+		o.hold(t, labeler, everyLabel...)
+		add := func(c webtest.Header, id, name string) *webtest.Response { return o.addLabel(t, c, id, name) }
+		remove := func(c webtest.Header, id, name string) *webtest.Response { return o.removeLabel(t, c, id, name) }
+		const carried, notCarried = "the document already carries the label", "the document does not carry the label"
+
+		for _, caller := range []webtest.Header{labeler, asCaller} {
+			o.assertLabelChange(t, add, caller, "forecast", "hr", []string{"hr"})
+			o.assertLabelConflict(t, add, caller, "forecast", "hr", carried)
+			o.assertLabelConflict(t, remove, caller, "forecast", "emea", notCarried)
+			o.assertLabelChange(t, remove, caller, "forecast", "hr", nil)
+			o.assertLabelConflict(t, remove, caller, "forecast", "hr", notCarried)
+			o.assertLabelConflict(t, remove, caller, "pipeline", "emea", notCarried)
+		}
 	})
 }
 

@@ -21,8 +21,8 @@ const documents = "/api/documents"
 // and rename print one line naming the document and its version. Rename
 // takes the version from the user and never reads it, so the service
 // refuses a stale one. The label command's add and remove print one line
-// naming the document and the label, whether or not the document already
-// carried it.
+// naming the label and the document; the service refuses a label the
+// document already carries, or one it does not carry.
 func Commands(client *graph.Node[*api.Client]) []*cli.Command {
 	document := &cli.Command{Name: "document", Summary: "List, read, create, rename, and label documents"}
 	label := &cli.Command{Name: "label", Summary: "List, add, and remove a document's labels"}
@@ -192,12 +192,12 @@ func labelListCommand(client *graph.Node[*api.Client]) *cli.Command {
 }
 
 func labelAddCommand(client *graph.Node[*api.Client]) *cli.Command {
-	return labelChangeCommand(client, "add", "Put a label on a document", "document %s carries label %q\n",
+	return labelChangeCommand(client, "add", "Put a label on a document", "added label %[2]q to document %[1]s\n",
 		(*api.Client).Put)
 }
 
 func labelRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
-	return labelChangeCommand(client, "remove", "Take a label off a document", "document %s does not carry label %q\n",
+	return labelChangeCommand(client, "remove", "Take a label off a document", "removed label %[2]q from document %[1]s\n",
 		(*api.Client).Delete)
 }
 

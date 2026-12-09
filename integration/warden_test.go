@@ -266,8 +266,11 @@ func TestWarden_ActsAsMembersOfNestedGroups(t *testing.T) {
 
 func TestWarden_HanaChangesPayrollsLabels(t *testing.T) {
 	const (
-		labelRefused = "warden document label add: 404 Not Found"
-		noSuchLabel  = "warden document label add: 409 Conflict: the label does not exist"
+		labelRefused  = "warden document label add: 404 Not Found"
+		removeRefused = "warden document label remove: 404 Not Found"
+		noSuchLabel   = "warden document label add: 409 Conflict: the label does not exist"
+		carried       = "warden document label add: 409 Conflict: the document already carries the label"
+		notCarried    = "warden document label remove: 409 Conflict: the document does not carry the label"
 	)
 	payrollDocument := only(demoDocuments, func(d titled) bool { return d.ID == payroll })[0]
 	compartment := []label{{"finance", "compartment", "all"}, {"hr", "compartment", "all"}}
@@ -279,13 +282,12 @@ func TestWarden_HanaChangesPayrollsLabels(t *testing.T) {
 				t.Errorf("labels of Payroll = %+v, want %+v", got, want)
 			}
 		}
-		change := func(t *testing.T, verb, line string) {
+		change := func(t *testing.T, verb, line, repeated string) {
 			t.Helper()
-			for range 2 {
-				if got := w.as(hana).succeed(t, "document", "label", verb, payroll, "hr"); got != line {
-					t.Errorf("label %s stdout = %q, want %q", verb, got, line)
-				}
+			if got := w.as(hana).succeed(t, "document", "label", verb, payroll, "hr"); got != line {
+				t.Errorf("label %s stdout = %q, want %q", verb, got, line)
 			}
+			w.as(hana).refused(t, repeated, "document", "label", verb, payroll, "hr")
 		}
 
 		listed := w.as(hana).succeed(t, "document", "label", "list", payroll)
@@ -294,15 +296,16 @@ func TestWarden_HanaChangesPayrollsLabels(t *testing.T) {
 		}
 		w.as(reporter).refused(t, documentUnknown, "document", "get", payroll)
 		w.as(alice).refused(t, labelRefused, "document", "label", "add", payroll, "hr")
+		w.as(alice).refused(t, removeRefused, "document", "label", "remove", payroll, "emea")
 		w.as(hana).refused(t, noSuchLabel, "document", "label", "add", payroll, "legal")
 
-		change(t, "remove", "document "+payroll+" does not carry label \"hr\"\n")
+		change(t, "remove", "removed label \"hr\" from document "+payroll+"\n", notCarried)
 		assertLabels(t, compartment[:1])
 		if got := printed[titled](t, w.as(reporter).succeed(t, "document", "get", payroll)); got != payrollDocument {
 			t.Errorf("Payroll as the Finance reporter = %+v, want %+v", got, payrollDocument)
 		}
 
-		change(t, "add", "document "+payroll+" carries label \"hr\"\n")
+		change(t, "add", "added label \"hr\" to document "+payroll+"\n", carried)
 		assertLabels(t, compartment)
 		w.as(reporter).refused(t, documentUnknown, "document", "get", payroll)
 		w.assertServiceSawOnlyItsCallers(t)

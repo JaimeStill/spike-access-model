@@ -14,4 +14,12 @@ var (
 	// ErrLabelMissing reports a label, put on or taken off a document the
 	// caller may label, that does not exist.
 	ErrLabelMissing = errors.New("the label does not exist")
+
+	// ErrLabelCarried reports a label, put on a document the caller may
+	// label, that the document already carries.
+	ErrLabelCarried = errors.New("the document already carries the label")
+
+	// ErrLabelNotCarried reports a label, taken off a document the caller
+	// may label, that the document does not carry.
+	ErrLabelNotCarried = errors.New("the document does not carry the label")
 )
