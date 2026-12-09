@@ -18,8 +18,8 @@ type Service struct {
 }
 
 // New builds the service over the database the domains share and registers
-// its statements for the startup check. resources adds each document's resource.
-// It performs no I/O.
+// its statements for the startup check. resources adds each document's
+// resource. It performs no I/O.
 func New(db *data.Database, resources *access.Store) *Service {
 	return &Service{store: newStore(db, resources)}
 }
