@@ -10,11 +10,13 @@
 2. [x] grants
 3. [x] groups
 4. [x] labels
-5. [ ] sharing
-6. [ ] dataset
-7. [ ] measurement
-8. [ ] spicedb
-9. [ ] answer
+5. [ ] management
+6. [ ] events
+7. [ ] sharing
+8. [ ] dataset
+9. [ ] measurement
+10. [ ] spicedb
+11. [ ] answer
 
 ## Decisions
 
@@ -56,46 +58,3 @@
 - labels: access-change events keep one contract whichever store holds access data: the SQL engine emits them through go-messaging's outbox in the command's transaction, and the `spicedb` version emits the same events from a relay that follows SpiceDB's Watch API, so only committed changes emit and none is lost; rejected emitting from the route after a SpiceDB write, which loses the event on a crash between the two; `management` keeps its writes behind one boundary that `spicedb` can swap.
 
 ## Pending edits
-
-- coordinator · roadmap/go-maintenance.toml: add `go-web-sdk` to the goal's `repos`, before `go-web-sdk-template`; add `decode-json-utf8` to `order`, before `template-upgrade-action-pins`; and add its task:
-
-  ```toml
-  [tasks.decode-json-utf8]
-  name = "DecodeJSON refuses text that isn't valid Unicode"
-  summary = '''
-  go-web-sdk's `web.DecodeJSON` uses `encoding/json`, which replaces an invalid UTF-8 byte or a lone
-  surrogate escape with U+FFFD and reports no error, so a service stores text the client didn't send.
-  `DecodeJSON` refuses such a body with a 400 instead.
-  '''
-  repos = ["go-web-sdk"]
-  ```
-
-- coordinator · roadmap/experiment.auth.spike-access-model.toml: insert `"management"` and
-  `"events"` in `order` after `"labels"`; add the tasks:
-
-  ```toml
-  [tasks.management]
-  name = "Access management routes"
-  summary = '''
-  A package beside `sdk/access` that imports go-web-sdk and publishes a route group any service
-  mounts, managing subjects, groups and memberships, grants, label sets and labels, and the labels
-  subjects hold, each authorized by the same predicate, with `warden` commands for its routes, and
-  a way back for an administrator when a label hides a document from every caller.
-  '''
-
-  [tasks.events]
-  name = "Access-change events"
-  summary = '''
-  One event per access-changing command, emitted by the management route group and the service's
-  access-changing routes through go-messaging's outbox in the command's transaction, with
-  `sdk/access` emitting nothing, so listening clients follow access changes.
-  '''
-  ```
-
-  and rewrite `[tasks.spicedb]`'s summary: "The same model in SpiceDB as the only store of grants,
-  memberships, and labels, written through the service's management routes, with only resource
-  containment written to both stores, and the same access-change events emitted from a relay that
-  follows SpiceDB's Watch API: its decisions compared, and the cost of its containment writes,
-  checks, lists, and totals measured."
-  In the goal's summary, reword "carry document sharing" without "carry", to match the spike's
-  question in `context/README.md`.
