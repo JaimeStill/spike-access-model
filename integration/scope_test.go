@@ -25,6 +25,7 @@ const (
 	documentsOnly = "documents-only"
 	unitsOnly     = "units-only"
 	writeOnly     = "write-only"
+	createOnly    = "create-only"
 )
 
 var (
@@ -60,8 +61,8 @@ func organize(t *testing.T) *organization {
 		o.ids[d.title] = createDocument(t, o.client, o.id(t, d.unit), d.title)
 	}
 	for _, statement := range []string{
-		"INSERT INTO access_role (name) VALUES ('" + documentsOnly + "'), ('" + unitsOnly + "'), ('" + writeOnly + "')",
-		"INSERT INTO access_role_capability (role, capability) VALUES ('" + documentsOnly + "', 'spike.document.read'), ('" + unitsOnly + "', 'spike.unit.read'), ('" + writeOnly + "', 'spike.document.rename')",
+		"INSERT INTO access_role (name) VALUES ('" + documentsOnly + "'), ('" + unitsOnly + "'), ('" + writeOnly + "'), ('" + createOnly + "')",
+		"INSERT INTO access_role_capability (role, capability) VALUES ('" + documentsOnly + "', 'spike.document.read'), ('" + unitsOnly + "', 'spike.unit.read'), ('" + writeOnly + "', 'spike.document.rename'), ('" + createOnly + "', 'spike.document.create'), ('" + createOnly + "', 'spike.unit.create')",
 	} {
 		if _, err := db.Pool.Exec(statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)

@@ -6,8 +6,8 @@ and the evidence it needs.
 
 The service stores organization units, which nest, and documents, each in one unit. `warden` is the
 command-line client for its API. Every API request names its caller by UUID. Lists, their totals,
-and single reads show only what the caller's grants let it read. Creates and the rename are not
-authorized yet: any caller can make them.
+and single reads show only what the caller's grants let it read, and creates and the rename need a
+grant that allows them. Creating something gives its creator no grant.
 
 ## Run it
 

@@ -38,15 +38,17 @@ func (s *Service) Find(ctx context.Context, subject caller.Subject, id string) (
 }
 
 // Create creates a unit and its resource, a container, in one transaction
-// and returns the unit's identity; the two share an ID and a parent. An invalid input is
-// [ErrValidation], a name a sibling has is [ErrNameTaken], and a parent
-// that does not exist is [ErrParentMissing]. It does not authorize the
-// caller.
-func (s *Service) Create(ctx context.Context, _ caller.Subject, c CreateUnit) (Identity, error) {
+// and returns the unit's identity; the two share an ID and a parent. An
+// invalid input is [ErrValidation]. A parent that does not exist, or under
+// which subject may not create a unit, is [ErrParentMissing], and a root
+// that subject may not create is [ErrRootRefused]. A name a sibling has is
+// [ErrNameTaken], only for a subject who may create the unit. It gives
+// subject no grant on the unit.
+func (s *Service) Create(ctx context.Context, subject caller.Subject, c CreateUnit) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err
 	}
-	return s.store.create(ctx, c)
+	return s.store.create(ctx, subject, c)
 }
 
 // Seed is the domain's part of the named states, the rows a state holds

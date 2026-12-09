@@ -89,6 +89,8 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusConflict, Detail: ErrNameTaken.Error()}, true
 	case errors.Is(err, ErrParentMissing):
 		return web.Problem{Status: http.StatusConflict, Detail: ErrParentMissing.Error()}, true
+	case errors.Is(err, ErrRootRefused):
+		return web.Problem{Status: http.StatusForbidden, Detail: ErrRootRefused.Error()}, true
 	}
 	return web.Problem{}, false
 }

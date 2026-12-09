@@ -2,6 +2,7 @@ package document
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,11 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-const readCapability = "spike.document.read"
+const (
+	readCapability   = "spike.document.read"
+	createCapability = "spike.document.create"
+	renameCapability = "spike.document.rename"
+)
 
 //go:embed statements/*.sql
 var files embed.FS
@@ -60,8 +65,9 @@ func (s *store) find(ctx context.Context, subject caller.Subject, id string) (Do
 	return s.view.One(ctx, s.db, "id", id, data.Scope(subject, readCapability))
 }
 
-func (s *store) create(ctx context.Context, c CreateDocument) (Identity, error) {
+func (s *store) create(ctx context.Context, subject caller.Subject, c CreateDocument) (Identity, error) {
 	id := uuid.NewV7()
+	args := data.Scope(subject, createCapability).With("id", id.String()).With("title", c.Title)
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Identity, error) {
 		err := s.resources.AddResource(ctx, tx, access.Resource{ID: id, ParentID: c.UnitID})
 		if errors.Is(err, access.ErrParentRefused) {
@@ -70,12 +76,20 @@ func (s *store) create(ctx context.Context, c CreateDocument) (Identity, error) 
 		if err != nil {
 			return Identity{}, err
 		}
-		return s.createRows.One(ctx, tx, query.Args{"id": id.String(), "unit_id": c.UnitID.String(), "title": c.Title})
+		created, err := s.createRows.One(ctx, tx, args)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Identity{}, fmt.Errorf("%w: %w", ErrUnitMissing, err)
+		}
+		return created, err
 	}, nil)
 }
 
-func (s *store) rename(ctx context.Context, id string, version int64, r RenameDocument) (Identity, error) {
-	v, err := s.renameGuard.Run(ctx, s.db, version, query.ArgsOf(r).With("id", id))
+func (s *store) rename(ctx context.Context, subject caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
+	args := data.Scope(subject, renameCapability).With("id", id).With("title", r.Title)
+	v, err := s.renameGuard.Run(ctx, s.db, version, args)
+	if errors.Is(err, query.ErrRefused) {
+		return Identity{}, fmt.Errorf("%w: %w", sql.ErrNoRows, err)
+	}
 	if err != nil {
 		return Identity{}, err
 	}

@@ -3,6 +3,7 @@ package app_test
 import (
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,11 +13,23 @@ import (
 	"github.com/JaimeStill/spike-access-model/internal/app"
 	"github.com/JaimeStill/spike-access-model/internal/apptest"
 	"github.com/JaimeStill/spike-access-model/internal/config/configtest"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-var placeholder = regexp.MustCompile(`\$\d+`)
+var (
+	placeholder = regexp.MustCompile(`\$\d+`)
+	comparison  = regexp.MustCompile(`(?i)\bDISTINCT\s+FROM\b`)
+	tableNamed  = regexp.MustCompile(`(?i)\b(?:FROM|JOIN|INTO|UPDATE)\s+(\w+)`)
+)
 
-func TestReadModels_EachIncludesTheScope(t *testing.T) {
+func namesADomainTable(statement string) bool {
+	tables := tableNamed.FindAllStringSubmatch(comparison.ReplaceAllString(statement, ""), -1)
+	return slices.ContainsFunc(tables, func(match []string) bool {
+		return !strings.HasPrefix(match[1], access.Namespace+"_")
+	})
+}
+
+func TestStatements_EachOverADomainTableIncludesTheScope(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
 	rec := apptest.ScriptDatabase(t, a)
 	db := buildAsRun(t, a).Get(a.Nodes().SQL)
@@ -31,18 +44,19 @@ func TestReadModels_EachIncludesTheScope(t *testing.T) {
 	_, predicate, _ := strings.Cut(scoped, include)
 	want := regexp.MustCompile(`\b` + regexp.QuoteMeta(include+placeholder.ReplaceAllString(predicate, "$$")))
 
-	const countedPage = "sqlate_total"
-	readModels := 0
+	const seeds = "ON CONFLICT (id) DO NOTHING"
+	scopedStatements := 0
 	for _, call := range rec.Calls() {
-		if call.Op != sqltest.OpPrepare || !strings.Contains(call.SQL, countedPage) {
+		if call.Op != sqltest.OpPrepare || strings.Contains(call.SQL, seeds) || !namesADomainTable(call.SQL) {
 			continue
 		}
-		readModels++
 		if !want.MatchString(placeholder.ReplaceAllString(call.SQL, "$$")) {
-			t.Errorf("a read model leaves out %s{{> access.scope}}):\n%s", include, call.SQL)
+			t.Errorf("a statement leaves out %s{{> access.scope}}):\n%s", include, call.SQL)
+			continue
 		}
+		scopedStatements++
 	}
-	if readModels == 0 {
-		t.Error("no registered store prepared a read model")
+	if scopedStatements == 0 {
+		t.Error("no registered store prepared a scoped statement")
 	}
 }

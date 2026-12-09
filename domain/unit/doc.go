@@ -12,5 +12,6 @@
 //   - [Identity]: a command's result.
 //   - [ErrValidation]: a command input's rejection, a 400.
 //   - [ErrNameTaken] and [ErrParentMissing]: a create the tree refuses, a
-//     409.
+//     409, as is a parent under which the caller may not create a unit.
+//   - [ErrRootRefused]: a root unit the caller may not create, a 403.
 package unit

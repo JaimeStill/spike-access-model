@@ -2,6 +2,7 @@ package unit
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,10 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-const readCapability = "spike.unit.read"
+const (
+	readCapability   = "spike.unit.read"
+	createCapability = "spike.unit.create"
+)
 
 //go:embed statements/*.sql
 var files embed.FS
@@ -58,12 +62,9 @@ func (s *store) find(ctx context.Context, subject caller.Subject, id string) (Un
 	return s.view.One(ctx, s.db, "id", id, data.Scope(subject, readCapability))
 }
 
-func (s *store) create(ctx context.Context, c CreateUnit) (Identity, error) {
+func (s *store) create(ctx context.Context, subject caller.Subject, c CreateUnit) (Identity, error) {
 	id := uuid.NewV7()
-	args := query.Args{"id": id.String(), "parent_id": nil, "name": c.Name}
-	if c.ParentID != nil {
-		args["parent_id"] = c.ParentID.String()
-	}
+	args := data.Scope(subject, createCapability).With("id", id.String()).With("name", c.Name)
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Identity, error) {
 		err := s.resources.AddResource(ctx, tx, access.Resource{ID: id, ParentID: c.ParentID, Container: true})
 		if errors.Is(err, access.ErrParentRefused) {
@@ -73,8 +74,13 @@ func (s *store) create(ctx context.Context, c CreateUnit) (Identity, error) {
 			return Identity{}, err
 		}
 		created, err := s.createRows.One(ctx, tx, args)
-		if errors.Is(err, sqlate.ErrUniqueViolation) {
+		switch {
+		case errors.Is(err, sqlate.ErrUniqueViolation):
 			return Identity{}, fmt.Errorf("%w: %w", ErrNameTaken, err)
+		case errors.Is(err, sql.ErrNoRows) && c.ParentID == nil:
+			return Identity{}, fmt.Errorf("%w: %w", ErrRootRefused, err)
+		case errors.Is(err, sql.ErrNoRows):
+			return Identity{}, fmt.Errorf("%w: %w", ErrParentMissing, err)
 		}
 		return created, err
 	}, nil)

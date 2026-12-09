@@ -41,24 +41,25 @@ func (s *Service) Find(ctx context.Context, subject caller.Subject, id string) (
 // Create creates a document and its resource in one transaction and returns
 // the document's identity; the two share an ID, and the unit is the
 // resource's parent. An invalid input is [ErrValidation], and a unit that
-// does not exist is [ErrUnitMissing]. It does not authorize the caller.
-func (s *Service) Create(ctx context.Context, _ caller.Subject, c CreateDocument) (Identity, error) {
+// does not exist, or in which subject may not create a document, is
+// [ErrUnitMissing]. It gives subject no grant on the document.
+func (s *Service) Create(ctx context.Context, subject caller.Subject, c CreateDocument) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err
 	}
-	return s.store.create(ctx, c)
+	return s.store.create(ctx, subject, c)
 }
 
 // Rename replaces the title of the document with the given ID, when the
 // document is at version, and returns its identity at the next version. An
 // invalid input is [ErrValidation], a document at another version is
-// query.ErrVersionMismatch, and one that does not exist is sql.ErrNoRows.
-// It does not authorize the caller.
-func (s *Service) Rename(ctx context.Context, _ caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
+// query.ErrVersionMismatch, and one that does not exist, or that subject may
+// not rename, is sql.ErrNoRows at any version.
+func (s *Service) Rename(ctx context.Context, subject caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
 	if err := r.Validate(); err != nil {
 		return Identity{}, err
 	}
-	return s.store.rename(ctx, id, version, r)
+	return s.store.rename(ctx, subject, id, version, r)
 }
 
 // Seed is the domain's part of the named states, the rows a state holds
