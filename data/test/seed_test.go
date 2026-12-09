@@ -37,7 +37,7 @@ func seeder(t *testing.T, seeds ...data.Seed) (*data.Seeder, *sqltest.Recorder) 
 	t.Helper()
 	pool, rec := sqltest.Open(t)
 	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns()))
-	return data.NewSeeder(db, access.New(db.Dialect()), seeds...), rec
+	return data.NewSeeder(db, access.New(db.Dialect(), access.Recursive), seeds...), rec
 }
 
 func TestSeed_RefusesAStateItCannotReadBeforeAnyIO(t *testing.T) {

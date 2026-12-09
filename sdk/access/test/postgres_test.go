@@ -94,14 +94,21 @@ var tree = []struct {
 	{"loose page", "", false},
 }
 
+var forms = []access.Form{access.Recursive, access.Closure}
+
 func empty(t *testing.T) *world {
 	t.Helper()
+	return emptyIn(t, access.Recursive)
+}
+
+func emptyIn(t *testing.T, form access.Form) *world {
+	t.Helper()
 	db := pgtest.Migrated(t, dsnEnv, databasePrefix, access.Migrations(), library)
-	catalog := query.MustCatalog(query.Patterns(), access.Patterns())
+	catalog := query.MustCatalog(query.Patterns(), access.Patterns(form))
 	return &world{
 		db:    db,
 		sess:  db.Session(),
-		store: access.New(postgres.Dialect{}),
+		store: access.New(postgres.Dialect{}, form),
 		stmts: catalog.MustCompile(statements, "statements", postgres.Dialect{}),
 		ids:   map[string]uuid.UUID{},
 	}
@@ -109,7 +116,12 @@ func empty(t *testing.T) *world {
 
 func filled(t *testing.T) *world {
 	t.Helper()
-	w := empty(t)
+	return filledIn(t, access.Recursive)
+}
+
+func filledIn(t *testing.T, form access.Form) *world {
+	t.Helper()
+	w := emptyIn(t, form)
 	for _, r := range tree {
 		w.ids[r.name] = uuid.New()
 		resource := access.Resource{ID: w.ids[r.name], Container: r.container}
@@ -639,7 +651,7 @@ func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 	if !errors.Is(err, abandoned) {
 		t.Fatalf("error = %v, want the caller's", err)
 	}
-	for _, table := range []string{"access_subject", "access_membership", "access_resource", "access_resource_closure", "access_grant"} {
+	for _, table := range []string{"access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant"} {
 		if n := w.count(t, table); n != 0 {
 			t.Errorf("%s holds %d rows after the rollback, want none", table, n)
 		}
@@ -679,7 +691,7 @@ func TestMigrations_RevertAndApplyAgain(t *testing.T) {
 	if err := m.Up(t.Context()); err != nil {
 		t.Fatalf("apply again: %v", err)
 	}
-	if err := access.New(postgres.Dialect{}).Verify(t.Context(), db.Session()); err != nil {
+	if err := access.New(postgres.Dialect{}, access.Recursive).Verify(t.Context(), db.Session()); err != nil {
 		t.Errorf("Verify: %v", err)
 	}
 }
@@ -708,7 +720,7 @@ func TestMigrations_AnExistingSchemaUpgradesInPlace(t *testing.T) {
 	up(access.Migrations())
 	group := uuid.New()
 	sess := db.Session()
-	store := access.New(postgres.Dialect{})
+	store := access.New(postgres.Dialect{}, access.Recursive)
 	_, err := sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
 		return struct{}{}, errors.Join(
 			store.AddSubject(t.Context(), tx, access.Subject{ID: group, Kind: access.Group}),
@@ -717,5 +729,77 @@ func TestMigrations_AnExistingSchemaUpgradesInPlace(t *testing.T) {
 	}, nil)
 	if err != nil {
 		t.Errorf("a group for the subject from before: %v", err)
+	}
+}
+
+func groupClosure(t *testing.T, db *pgtest.Database) map[[2]uuid.UUID]bool {
+	t.Helper()
+	rows, err := db.Pool.Query("SELECT ancestor_id, descendant_id FROM access_group_closure")
+	if err != nil {
+		t.Fatalf("read the group closure: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	pairs := map[[2]uuid.UUID]bool{}
+	for rows.Next() {
+		var ancestor, descendant string
+		if err := rows.Scan(&ancestor, &descendant); err != nil {
+			t.Fatalf("read the group closure: %v", err)
+		}
+		pairs[[2]uuid.UUID{uuid.MustParse(ancestor), uuid.MustParse(descendant)}] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read the group closure: %v", err)
+	}
+	return pairs
+}
+
+func TestMigrations_TheGroupClosureStartsFromTheMembershipsThere(t *testing.T) {
+	db := pgtest.Create(t, dsnEnv, databasePrefix)
+	up := func(set migrate.Set) {
+		t.Helper()
+		m, err := migrate.New(db.Session(), []migrate.Set{set}, migrate.Options{})
+		if err != nil {
+			t.Fatalf("migrate.New: %v", err)
+		}
+		if err := m.Up(t.Context()); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+	}
+	const beforeClosure = 6
+	before := access.Migrations()
+	before.Migrations = before.Migrations[:beforeClosure]
+	up(before)
+	top, left, right, bottom, alone, person := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{top, left, right, bottom, alone} {
+		if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'group')", id.String()); err != nil {
+			t.Fatalf("add a group: %v", err)
+		}
+	}
+	if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'human')", person.String()); err != nil {
+		t.Fatalf("add a person: %v", err)
+	}
+	for _, m := range [][2]uuid.UUID{{top, left}, {top, right}, {left, bottom}, {right, bottom}, {bottom, person}} {
+		if _, err := db.Pool.Exec("INSERT INTO access_membership (group_id, member_id) VALUES ($1, $2)", m[0].String(), m[1].String()); err != nil {
+			t.Fatalf("add a membership: %v", err)
+		}
+	}
+
+	up(access.Migrations())
+	want := map[[2]uuid.UUID]bool{}
+	for _, pair := range [][2]uuid.UUID{
+		{top, top}, {left, left}, {right, right}, {bottom, bottom}, {alone, alone},
+		{top, left}, {top, right}, {top, bottom}, {left, bottom}, {right, bottom},
+	} {
+		want[pair] = true
+	}
+	if got := groupClosure(t, db); !maps.Equal(got, want) {
+		t.Errorf("group closure = %v, want %v", got, want)
+	}
+	store := access.New(postgres.Dialect{}, access.Closure)
+	_, err := db.Session().Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, store.AddMembership(t.Context(), tx, access.Membership{GroupID: bottom, MemberID: top})
+	}, nil)
+	if !errors.Is(err, access.ErrCycleRefused) {
+		t.Errorf("a nesting the memberships from before make a cycle = %v, want %v", err, access.ErrCycleRefused)
 	}
 }

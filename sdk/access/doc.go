@@ -9,6 +9,8 @@
 //   - [Migrations]: the tables' migration set, recorded in [Table].
 //   - [Patterns]: the pattern source a service registers in its catalog,
 //     under [Namespace]. Its one pattern, scope, is the predicate.
+//   - [Form], [Recursive] or [Closure]: how nested groups are followed,
+//     given to both [Patterns] and [New].
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant], and
 //     [Store.AddMembership], removes a membership with

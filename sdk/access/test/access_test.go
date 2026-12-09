@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ import (
 )
 
 func TestScope_FitsAStandardStatementWithParametersOfItsOwn(t *testing.T) {
-	catalog := query.MustCatalog(query.Patterns(), access.Patterns())
+	catalog := query.MustCatalog(query.Patterns(), access.Patterns(access.Recursive))
 	stmts, err := catalog.Compile(fstest.MapFS{"statements/retitle.sql": {Data: []byte(`--| tier: standard
 UPDATE book SET title = {{title}}, {{> sql.guard_set}}
 WHERE {{> sql.guard_where}} AND id IN ({{> access.scope}})`)}}, "statements", sqltest.Dialect{})
@@ -26,6 +27,46 @@ WHERE {{> sql.guard_where}} AND id IN ({{> access.scope}})`)}}, "statements", sq
 	want := []string{"title", "id", "version", "access_subject", "access_capability"}
 	if got := stmts.Statement("retitle").Params(); !slices.Equal(got, want) {
 		t.Errorf("parameters = %v, want %v", got, want)
+	}
+}
+
+var parameter = regexp.MustCompile(`\{\{\s*([a-z_][a-z0-9_]*(?::[a-z0-9_]+)?)\s*\}\}`)
+
+func scopeText(t *testing.T, form access.Form) string {
+	t.Helper()
+	for _, p := range query.MustCatalog(access.Patterns(form)).Patterns() {
+		if p.Namespace == access.Namespace && p.Name == "scope" {
+			return p.Text
+		}
+	}
+	t.Fatalf("the %s form publishes no scope", form)
+	return ""
+}
+
+func TestScope_BothFormsShareTheirParametersAndAllButHowTheyFindGroups(t *testing.T) {
+	recursive, closure := scopeText(t, access.Recursive), scopeText(t, access.Closure)
+	if recursive == closure {
+		t.Fatal("the closure form publishes the recursive form's scope")
+	}
+	declared := func(text string) []string {
+		var out []string
+		for _, m := range parameter.FindAllStringSubmatch(text, -1) {
+			out = append(out, m[1])
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	if got, want := declared(closure), declared(recursive); !slices.Equal(got, want) || len(want) != 2 {
+		t.Errorf("the closure form declares %v, want the recursive form's %v", got, want)
+	}
+	const held = "\nheld AS ("
+	_, recursiveHeld, found := strings.Cut(recursive, held)
+	_, closureHeld, closureFound := strings.Cut(closure, held)
+	if !found || !closureFound {
+		t.Fatalf("a form has no held step: recursive %t, closure %t", found, closureFound)
+	}
+	if closureHeld != recursiveHeld {
+		t.Errorf("from held on, the closure form reads\n%s\nwant the recursive form's\n%s", closureHeld, recursiveHeld)
 	}
 }
 
@@ -49,7 +90,7 @@ func TestStore_ClassifiesOnlyTheConstraintsItKnows(t *testing.T) {
 			}
 			defer func() { _ = tx.Rollback() }()
 
-			err = access.New(sqltest.Dialect{}).AddGrant(t.Context(), tx, access.Grant{SubjectID: uuid.New(), Role: "reader"})
+			err = access.New(sqltest.Dialect{}, access.Recursive).AddGrant(t.Context(), tx, access.Grant{SubjectID: uuid.New(), Role: "reader"})
 			if !errors.Is(err, engine) {
 				t.Errorf("error = %v, want the engine's kept in it", err)
 			}
@@ -70,7 +111,7 @@ func TestStore_VerifyNamesEachStatementTheSchemaRefuses(t *testing.T) {
 		}
 		return nil
 	}
-	err := access.New(sqltest.Dialect{}).Verify(t.Context(), sqlate.Wrap(pool, sqltest.Dialect{}))
+	err := access.New(sqltest.Dialect{}, access.Recursive).Verify(t.Context(), sqlate.Wrap(pool, sqltest.Dialect{}))
 	if err == nil {
 		t.Fatal("Verify passed a schema that refuses two statements")
 	}

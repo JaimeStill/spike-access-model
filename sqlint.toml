@@ -14,7 +14,7 @@ native_forms = true
 guard = true
 
 [patterns]
-dirs = ["sdk/access/patterns"]
+dirs = ["sdk/access/patterns", "sdk/access/patterns/closure"]
 delimiter = true
 native_forms = true
 

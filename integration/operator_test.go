@@ -28,7 +28,7 @@ func addOperator(t *testing.T, db *pgtest.Database, id uuid.UUID) {
 func addSubject(t *testing.T, db *pgtest.Database, subject access.Subject, grants ...access.Grant) {
 	t.Helper()
 	sess := db.Session()
-	store := access.New(sess.Dialect())
+	store := access.New(sess.Dialect(), access.Recursive)
 	_, err := sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
 		if err := store.AddSubject(t.Context(), tx, subject); err != nil {
 			return struct{}{}, err

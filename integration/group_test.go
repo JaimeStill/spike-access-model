@@ -19,7 +19,7 @@ type membershipChange func(*access.Store, context.Context, *sqlate.Tx, access.Me
 func changeMembership(t *testing.T, db *pgtest.Database, change membershipChange, group, member webtest.Header) {
 	t.Helper()
 	sess := db.Session()
-	store := access.New(sess.Dialect())
+	store := access.New(sess.Dialect(), access.Recursive)
 	membership := access.Membership{GroupID: uuid.MustParse(group.Value), MemberID: uuid.MustParse(member.Value)}
 	_, err := sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
 		return struct{}{}, change(store, t.Context(), tx, membership)
