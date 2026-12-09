@@ -1,6 +1,6 @@
 # spike-access-model
 
-A spike that tests whether authorization evaluated as SQL, in a service's own database, can carry
+A spike that tests whether authorization evaluated as SQL, in a service's own database, can support
 document sharing with no relationship store. It is a `code` project run with the marathon workflow;
 its goals live in the standards-lab coordinator's roadmap. Start from `context/README.md`.
 `STANDARDS.md` lists the judgement calls the check can't enforce.
