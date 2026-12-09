@@ -38,3 +38,19 @@ func Text(what, value string) error {
 	}
 	return nil
 }
+
+// Label reports the first rule of the service's label names that value
+// breaks, or that keeps it from naming one path segment: it must not be
+// empty, "." or "..", and must be UTF-8 holding no NUL character. Its error
+// names what, the argument that held value.
+func Label(what, value string) error {
+	switch {
+	case value == "":
+		return errors.New(what + " must not be empty")
+	case value == "." || value == "..":
+		return fmt.Errorf("%s must not be %q", what, value)
+	case !utf8.ValidString(value) || strings.ContainsRune(value, 0):
+		return errors.New(what + " must be UTF-8 and hold no NUL character")
+	}
+	return nil
+}

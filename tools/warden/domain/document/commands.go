@@ -20,14 +20,23 @@ const documents = "/api/documents"
 // request through client. The reads print the service's JSON, and create
 // and rename print one line naming the document and its version. Rename
 // takes the version from the user and never reads it, so the service
-// refuses a stale one.
+// refuses a stale one. The label command's add and remove print one line
+// naming the document and the label, whether or not the document already
+// carried it.
 func Commands(client *graph.Node[*api.Client]) []*cli.Command {
-	document := &cli.Command{Name: "document", Summary: "List, read, create, and rename documents"}
+	document := &cli.Command{Name: "document", Summary: "List, read, create, rename, and label documents"}
+	label := &cli.Command{Name: "label", Summary: "List, add, and remove a document's labels"}
+	label.Add(
+		labelListCommand(client),
+		labelAddCommand(client),
+		labelRemoveCommand(client),
+	)
 	document.Add(
 		listCommand(client),
 		getCommand(client),
 		createCommand(client),
 		renameCommand(client),
+		label,
 	)
 	return []*cli.Command{document}
 }
@@ -153,5 +162,69 @@ func renameCommand(client *graph.Node[*api.Client]) *cli.Command {
 	fs.Int64Var(&version, "version", 0, "the document's current version, as get or list shows it")
 	fs.StringVar(&title, "title", "", "the new title")
 	cmd.Require("version", "title")
+	return cmd.Use(client)
+}
+
+func labels(id uuid.UUID) string {
+	return documents + "/" + id.String() + "/labels"
+}
+
+func labelListCommand(client *graph.Node[*api.Client]) *cli.Command {
+	var id uuid.UUID
+	cmd := &cli.Command{
+		Name:     "list",
+		Summary:  "List a document's labels, each with its set and the set's mode",
+		Synopsis: "<id>",
+		Args:     cli.ExactArgs(1),
+		Validate: func(inv *cli.Invocation) (err error) {
+			id, err = input.ID("<id>", inv.Args[0])
+			return err
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			list, err := inv.Get(client).Get(ctx, labels(id), nil)
+			if err != nil {
+				return err
+			}
+			return output.JSON(inv.Stdout, list)
+		},
+	}
+	return cmd.Use(client)
+}
+
+func labelAddCommand(client *graph.Node[*api.Client]) *cli.Command {
+	return labelChangeCommand(client, "add", "Put a label on a document", "document %s carries label %q\n",
+		(*api.Client).Put)
+}
+
+func labelRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
+	return labelChangeCommand(client, "remove", "Take a label off a document", "document %s does not carry label %q\n",
+		(*api.Client).Delete)
+}
+
+func labelChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string) error) *cli.Command {
+	var (
+		id    uuid.UUID
+		label string
+	)
+	cmd := &cli.Command{
+		Name:     name,
+		Summary:  summary,
+		Synopsis: "<id> <label>",
+		Args:     cli.ExactArgs(2),
+		Validate: func(inv *cli.Invocation) (err error) {
+			if id, err = input.ID("<id>", inv.Args[0]); err != nil {
+				return err
+			}
+			label = inv.Args[1]
+			return input.Label("<label>", label)
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			if err := send(inv.Get(client), ctx, labels(id)+"/"+url.PathEscape(label)); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintf(inv.Stdout, line, id, label)
+			return err
+		},
+	}
 	return cmd.Use(client)
 }

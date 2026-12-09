@@ -83,6 +83,24 @@ func (c *Client) Replace(ctx context.Context, path string, version int64, body a
 	return id, err
 }
 
+// Put puts nothing to path and expects the service's 204.
+func (c *Client) Put(ctx context.Context, path string) error {
+	return c.empty(ctx, http.MethodPut, path)
+}
+
+// Delete deletes path and expects the service's 204.
+func (c *Client) Delete(ctx context.Context, path string) error {
+	return c.empty(ctx, http.MethodDelete, path)
+}
+
+func (c *Client) empty(ctx context.Context, method, path string) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base.JoinPath(path).String(), nil)
+	if err != nil {
+		return err
+	}
+	return c.send(req, http.StatusNoContent, nil)
+}
+
 func (c *Client) command(ctx context.Context, method, path string, body any) (*http.Request, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -109,6 +127,9 @@ func (c *Client) send(req *http.Request, want int, reply any) error {
 	}
 	if res.StatusCode != want {
 		return refusal(req, res, body)
+	}
+	if reply == nil {
+		return nil
 	}
 	if err := json.Unmarshal(body, reply); err != nil {
 		return fmt.Errorf("%s %s: read the reply: %w", req.Method, req.URL.Redacted(), err)

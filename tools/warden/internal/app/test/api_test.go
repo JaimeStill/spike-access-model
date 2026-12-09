@@ -38,7 +38,7 @@ func serve(t *testing.T, status int, contentType, reply string) *service {
 		body, _ := io.ReadAll(r.Body)
 		s.requests = append(s.requests, request{
 			method:      r.Method,
-			path:        r.URL.Path,
+			path:        r.URL.EscapedPath(),
 			contentType: r.Header.Get("Content-Type"),
 			body:        string(body),
 			callers:     r.Header.Values("Dev-Subject"),
@@ -128,6 +128,31 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 			args: []string{"document", "rename", otherID, "--version", "1", "--title", "Final"}, status: 200, reply: identity,
 			method: "PUT", path: "/api/documents/" + otherID, body: `{"title":"Final"}`, ifMatch: []string{`"1"`},
 			stdout: "renamed document " + otherID + ", now at version 2\n",
+		},
+		"document label list": {
+			args: []string{"document", "label", "list", otherID}, status: 200, reply: `[{"name":"hr","set":"compartment","mode":"all"}]`,
+			method: "GET", path: "/api/documents/" + otherID + "/labels",
+			stdout: "[\n  {\n    \"name\": \"hr\",\n    \"set\": \"compartment\",\n    \"mode\": \"all\"\n  }\n]\n",
+		},
+		"document label add": {
+			args: []string{"document", "label", "add", otherID, "hr"}, status: 204,
+			method: "PUT", path: "/api/documents/" + otherID + "/labels/hr",
+			stdout: "document " + otherID + " carries label \"hr\"\n",
+		},
+		"document label remove": {
+			args: []string{"document", "label", "remove", otherID, "hr"}, status: 204,
+			method: "DELETE", path: "/api/documents/" + otherID + "/labels/hr",
+			stdout: "document " + otherID + " does not carry label \"hr\"\n",
+		},
+		"document label add, a label that needs escaping": {
+			args: []string{"document", "label", "add", otherID, "r&d/east %"}, status: 204,
+			method: "PUT", path: "/api/documents/" + otherID + "/labels/r&d%2Feast%20%25",
+			stdout: "document " + otherID + " carries label \"r&d/east %\"\n",
+		},
+		"document label remove, a label of dots": {
+			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
+			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
+			stdout: "document " + otherID + " does not carry label \"...\"\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -238,6 +263,14 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{`--unit: "nope" is not a UUID`, []string{"document", "create", "--unit", "nope", "--title", "Plan"}},
 		{"--title must not be blank", []string{"document", "create", "--unit", unitID, "--title", ""}},
 		{"--version", []string{"document", "rename", otherID, "--title", "Plan"}},
+		{`<id>: "nope" is not a UUID`, []string{"document", "label", "list", "nope"}},
+		{`<id>: "nope" is not a UUID`, []string{"document", "label", "add", "nope", "hr"}},
+		{`<id>: "nope" is not a UUID`, []string{"document", "label", "remove", "nope", "hr"}},
+		{"2 arguments", []string{"document", "label", "add", otherID}},
+		{"<label> must not be empty", []string{"document", "label", "add", otherID, ""}},
+		{`<label> must not be "."`, []string{"document", "label", "remove", otherID, "."}},
+		{`<label> must not be ".."`, []string{"document", "label", "add", otherID, ".."}},
+		{"<label> must be UTF-8 and hold no NUL character", []string{"document", "label", "add", otherID, "a\xff"}},
 		{"--title must be at most 200 characters", []string{"document", "rename", otherID, "--version", "1", "--title", long}},
 		{`--unit: "nope" is not a UUID`, []string{"document", "list", "--unit", "nope"}},
 		{"--page, --cursor cannot be used together", []string{"unit", "list", "--page", "1", "--cursor", "token"}},
@@ -290,6 +323,9 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"document", "get", otherID},
 			{"document", "create", "--unit", unitID, "--title", "Plan"},
 			{"document", "rename", otherID, "--version", "1", "--title", "Plan"},
+			{"document", "label", "list", otherID},
+			{"document", "label", "add", otherID, "hr"},
+			{"document", "label", "remove", otherID, "hr"},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -374,6 +410,21 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			`{"status":400,"detail":"unknown field"}`,
 			"warden document list: 400 Bad Request: unknown field\n",
 		},
+		"a label the caller may not change": {
+			[]string{"document", "label", "add", otherID, "hr"}, http.StatusNotFound,
+			`{"title":"Not Found","status":404}`,
+			"warden document label add: 404 Not Found\n",
+		},
+		"an unknown label": {
+			[]string{"document", "label", "remove", otherID, "hr"}, http.StatusConflict,
+			`{"status":409,"detail":"the label does not exist"}`,
+			"warden document label remove: 409 Conflict: the label does not exist\n",
+		},
+		"a malformed label": {
+			[]string{"document", "label", "add", otherID, "hr"}, http.StatusBadRequest,
+			`{"status":400,"detail":"invalid command: label must be UTF-8 and hold no NUL character"}`,
+			"warden document label add: 400 Bad Request: invalid command: label must be UTF-8 and hold no NUL character\n",
+		},
 		"no detail": {
 			[]string{"unit", "get", unitID}, http.StatusNotFound,
 			`{"title":"Not Found","status":404}`,
@@ -407,6 +458,7 @@ func TestAPI_AReplyTheServiceNeverSendsFails(t *testing.T) {
 		for _, command := range [][]string{
 			{"unit", "list"},
 			{"document", "rename", otherID, "--version", "1", "--title", "Plan"},
+			{"document", "label", "list", otherID},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, tc.status, tc.contentType, tc.reply)
@@ -417,6 +469,22 @@ func TestAPI_AReplyTheServiceNeverSendsFails(t *testing.T) {
 				_ = s.only(t)
 			})
 		}
+	}
+}
+
+func TestAPI_ALabelChangeFailsWithoutA204(t *testing.T) {
+	for _, command := range [][]string{
+		{"document", "label", "add", otherID, "hr"},
+		{"document", "label", "remove", otherID, "hr"},
+	} {
+		t.Run(command[2], func(t *testing.T) {
+			s := serve(t, http.StatusOK, "application/json", identity)
+			r := runAs(t, s, command...)
+			if want := "unexpected reply 200 OK"; r.code != process.ExitFailure || !strings.Contains(r.stderr, want) || r.stdout != "" {
+				t.Errorf("result = %+v, want code 1 and %q", r, want)
+			}
+			_ = s.only(t)
+		})
 	}
 }
 
