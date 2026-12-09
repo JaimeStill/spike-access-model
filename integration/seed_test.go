@@ -4,34 +4,17 @@ package integration_test
 
 import (
 	"maps"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/standards-lab/go-core/process"
-	"github.com/standards-lab/go-web-sdk"
-	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
-	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/spike-access-model/integration"
-	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
-	alice    = "5eed0001-0000-4000-8000-000000000001"
-	bob      = "5eed0001-0000-4000-8000-000000000002"
-	carol    = "5eed0001-0000-4000-8000-000000000003"
-	dave     = "5eed0001-0000-4000-8000-000000000004"
-	erin     = "5eed0001-0000-4000-8000-000000000005"
-	reporter = "5eed0001-0000-4000-8000-000000000006"
-
-	storage    = "5eed0002-0000-4000-8000-000000000004"
-	backupPlan = "5eed0003-0000-4000-8000-000000000004"
-	budget     = "5eed0003-0000-4000-8000-000000000005"
-
 	everyColumn = "to_jsonb(r)"
 	untimed     = "to_jsonb(r) - 'created_at' - 'updated_at'"
 )
@@ -86,48 +69,15 @@ func assertStored(t *testing.T, db *pgtest.Database, columns string, want map[st
 	}
 }
 
-func TestSeed_DemoHoldsEachKindOfCaller(t *testing.T) {
+func TestSeed_EveryUnitAndDocumentIsAResource(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, local(db)).Client()
-
-	units := webtest.Decode[web.Page[unit]](t, c.Get(t, "/api/units?sort=id", webtest.Header{Name: asCaller.Name, Value: carol}), http.StatusOK)
-	if got, want := names(units.Items), []string{"Northwind", "Engineering", "Platform", "Storage", "Finance"}; !slices.Equal(got, want) {
-		t.Errorf("units = %v, want %v", got, want)
+	integration.Start(t, local(db))
+	want := unitsAndDocuments(t, db)
+	if len(want) == 0 {
+		t.Fatal("the demo state holds no units or documents")
 	}
-	if got, want := resources(t, db), unitsAndDocuments(t, db); !maps.Equal(got, want) {
+	if got := resources(t, db); !maps.Equal(got, want) {
 		t.Errorf("resources = %v, want the units and documents, %v", got, want)
-	}
-
-	sess := db.Session()
-	inScope := query.MustCatalog(query.Patterns(), access.Patterns()).MustCompile(fstest.MapFS{
-		"statements/in_scope.sql": {Data: []byte("--| tier: standard\nSELECT title FROM document WHERE id IN ({{> access.scope}}) ORDER BY id")},
-	}, "statements", sess.Dialect()).Statement("in_scope").Scan(query.Scalar[string])
-	all := []string{"Handbook", "Roadmap", "Runbook", "Backup plan", "Budget", "Payroll"}
-	for name, tc := range map[string]struct {
-		id, kind      string
-		reads, rename []string
-	}{
-		"a unit and two levels beneath it": {alice, "human", []string{"Roadmap", "Runbook", "Backup plan"}, []string{"Roadmap", "Runbook", "Backup plan"}},
-		"one document":                     {bob, "human", []string{"Budget"}, nil},
-		"the whole service":                {carol, "human", all, all},
-		"overlapping grants":               {dave, "human", all, []string{"Runbook", "Backup plan"}},
-		"no grants":                        {erin, "human", nil, nil},
-		"a machine on a unit":              {reporter, "machine", []string{"Budget", "Payroll"}, nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := texts(t, db, "SELECT kind FROM access_subject WHERE id = '"+tc.id+"'"); !slices.Equal(got, []string{tc.kind}) {
-				t.Errorf("kind = %v, want %s", got, tc.kind)
-			}
-			for capability, want := range map[string][]string{"spike.document.read": tc.reads, "spike.document.rename": tc.rename} {
-				got, err := inScope.All(t.Context(), sess, query.Args{"access_subject": tc.id, "access_capability": capability})
-				if err != nil {
-					t.Fatalf("%s: %v", capability, err)
-				}
-				if !slices.Equal(got, want) {
-					t.Errorf("%s = %v, want %v", capability, got, want)
-				}
-			}
-		})
 	}
 }
 

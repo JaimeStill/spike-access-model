@@ -24,21 +24,26 @@ import (
 type terminal struct {
 	db      *pgtest.Database
 	service *integration.Service
+	caller  func(t *testing.T) string
 	callers []string
 }
 
 func openTerminal(t *testing.T) *terminal {
 	t.Helper()
 	db := integration.Database(t)
-	return &terminal{db: db, service: integration.Start(t, integration.Options{Database: db})}
+	return &terminal{db: db, service: integration.Start(t, integration.Options{Database: db}), caller: func(t *testing.T) string {
+		t.Helper()
+		id := uuid.New()
+		addOperator(t, db, id)
+		return id.String()
+	}}
 }
 
 func (w *terminal) run(t *testing.T, args ...string) processtest.Result {
 	t.Helper()
-	as := uuid.New()
-	addOperator(t, w.db, as)
-	w.callers = append(w.callers, as.String())
-	return w.service.Warden(t, append(args, "--as", as.String())...)
+	caller := w.caller(t)
+	w.callers = append(w.callers, caller)
+	return w.service.Warden(t, append(slices.Clone(args), "--as", caller)...)
 }
 
 func (w *terminal) succeed(t *testing.T, args ...string) string {
@@ -110,7 +115,7 @@ type titled struct {
 func assertPages[T any](t *testing.T, w *terminal, want []T, list ...string) {
 	t.Helper()
 	const size = 2
-	last := (len(want) + size - 1) / size
+	last := max(1, (len(want)+size-1)/size)
 	for _, by := range []string{"page", "cursor"} {
 		var rows []T
 		next := ""
