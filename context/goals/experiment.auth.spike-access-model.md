@@ -98,7 +98,7 @@ capability, so a later sharer can't remove the label that blocks a reader.
    scope-inclusion check covering them, and integration tests for each outcome under both forms
    (behaviors 6–10).
 3. The `demo` labels and Hana, with the demo test's expected answers updated (behavior 11).
-4. The warden commands, with a warden test against `demo`: Hana removes `finance` from Payroll, the
+4. The warden commands, with a warden test against `demo`: Hana removes `hr` from Payroll, the
    Finance reporter then reads it, and Alice's add gets 404 (behavior 12).
 5. The evidence page, the two new evidence items, the capability map, and the README and existing
    pages (behavior 13).
@@ -120,7 +120,7 @@ development database.
 
 ## Progress
 
-slices 0/5 committed · standards — · spec — · editor —
+slices 5/5 committed · standards — · spec — · editor —
 
 ## Decisions
 
