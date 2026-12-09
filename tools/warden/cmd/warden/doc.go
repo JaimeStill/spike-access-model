@@ -4,6 +4,7 @@
 //	warden --as <uuid> unit create --name Acme
 //	warden --as <uuid> document list --unit <uuid> --size 10
 //	warden --as <uuid> document rename <uuid> --version 1 --title Plan
+//	warden --as <uuid> document label add <uuid> hr
 //
 // --as, or WARDEN_AS, is the caller's UUID, and --base, or WARDEN_BASE, is
 // the service's address. The package is the process entrypoint and nothing
