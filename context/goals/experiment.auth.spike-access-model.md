@@ -1,127 +1,20 @@
 # goal · experiment.auth.spike-access-model
 
-- **State:** building
-- **Task:** groups
-- **Branch:** groups
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
 1. [x] foundation
 2. [x] grants
-3. [ ] groups
+3. [x] groups
 4. [ ] labels
 5. [ ] sharing
 6. [ ] dataset
 7. [ ] measurement
 8. [ ] spicedb
 9. [ ] answer
-
-## Task brief · groups
-
-**Problem**
-
-Grants reach only the person or machine that holds them. The spike's question needs nested groups
-that hold grants, and evidence item 2 compares a recursive query with a closure table for them.
-`labels` and `sharing` name a group as a holder the same way. This task adds groups to `sdk/access`
-and its predicate, in both forms, selectable when the service starts.
-
-**Behaviors**
-
-*Groups and memberships*
-1. A group is a third kind of subject, beside `human` and `machine`. It holds unit, document, and
-   service-wide grants exactly as they do; the grant table is unchanged.
-2. Go functions add and remove a membership in the caller's transaction. A group's member is a
-   person, a machine, or another group; a container that isn't a group is refused. Adding a
-   membership twice leaves one, and removing one that doesn't exist changes nothing.
-3. A membership that would make a group contain itself, directly or through other groups, is
-   refused with its own error, and nothing is written.
-4. Changes that nest one group in another take turns, so two concurrent changes can't together
-   form a cycle. This holds under PostgreSQL's default isolation level, and the Go documentation
-   says the functions rely on it.
-5. A group closure lists only groups within groups, never people or machines. Every membership
-   change keeps it current, whichever form the service uses, and its upkeep runs as statements of
-   its own, apart from the membership row. Adding a person or machine writes one row.
-6. Removing a nesting recomputes the affected closure pairs from the remaining memberships, so a
-   group still reached by another path stays an ancestor.
-7. Each form checks cycles its own way, the recursive form by walking memberships and the closure
-   form from the closure; both refuse the same memberships.
-
-*The predicate*
-
-8. A caller holds a capability through its own grants and through those of every group it belongs
-   to, directly or through any depth of nesting, combined with unit, document, and service-wide
-   grants as before.
-9. Two forms decide this, one by a recursive query over memberships and one through the closure.
-   Both publish under the same name with the same parameters, so no domain statement changes, and
-   the three branches of the grant lookup are identical in both. The caller's groups are
-   de-duplicated before the lookup, and the predicate never reads a subject's kind.
-10. Both forms give the same pages, totals, single reads, and command outcomes as each other and as
-    the result worked out in Go from the memberships and grants. A row reached through several
-    groups, or through a group and a direct grant, appears once and counts once.
-11. A membership change takes effect on the caller's next request.
-12. A request whose `Dev-Subject` names a group gets that group's grants, and those of the groups
-    containing it. No lookup is added to refuse it.
-
-*The service*
-
-13. A startup setting selects the form, `recursive` or `closure`, defaulting to `recursive`. Any
-    other value fails startup. Both forms work on the same database.
-14. The `demo` seed adds groups nested at least two deep, with a diamond, people and a machine as
-    members, and grants held by groups at each level. The local configuration applies it as before.
-15. Memberships come only from the seed and the Go functions: the API gains no routes and `warden`
-    no commands.
-16. New migrations add groups beneath the existing ones, which stay unchanged; an existing
-    development database upgrades in place.
-17. The check, without a database, still fails when a domain statement leaves out the predicate,
-    with either form published.
-
-**Test seams**
-- `sdk/access` against real PostgreSQL, under each form: chains, diamonds, nested and removed
-  memberships, cycles direct and indirect, concurrent nesting, and random sequences of adds and
-  removes compared with closures and holders worked out in Go.
-- Without a database: both forms' parameters and their three grant branches compared, and the scope
-  check run with each form published.
-- The service's HTTP API over real PostgreSQL, once per form, with groups added through
-  `sdk/access`, including a group's ID as the caller.
-- The built `warden` against the seeded service as members of nested groups, under each form. This
-  is the task's proof.
-
-Only `mise run integration` proves behaviors 1 to 8, 10 to 12, 14, and 16, and the parts of 9 and
-13 that need a database. The check proves 9's shared name, parameters, and branches, 13's default
-and refused values, and 17.
-
-**Slices**
-
-Each slice leaves `mise run check` passing.
-
-1. Direct groups: the group kind, memberships of people and machines added and removed, and the
-   recursive predicate taking in groups' grants, one level deep. The service runs the recursive form
-   with no setting yet.
-2. Nesting: groups within groups through the recursive form, the cycle refusal, and nesting changes
-   taking turns, proven concurrently.
-3. The closure form: the closure kept current on every change, the second predicate and its cycle
-   check under the same name, and the tests comparing both forms with each other and with Go.
-4. The service: the setting, the seeded groups, the group integration tests and the scope check
-   under each form, and a group's ID as the caller.
-5. The proof: `warden` as seeded group members under each form, the evidence page for item 2 on
-   correctness, and the README, capability map, and context brought up to date.
-
-**Out of scope**
-
-Timing either form, its query plans, or membership-change cost: `measurement`'s, so the evidence
-page proves correctness and says the comparison waits. Deleting a group or a subject. Cycles stored
-rather than refused. Routes or `warden` commands for groups or memberships. Group claims, sync, and
-the identity link: spike-identity's. Bulk-loaded memberships and their closure rows: `dataset`'s.
-Labels and sharing.
-
-**Door**
-
-Two-way. Nothing is released, and the development database can be discarded. The group schema and
-both predicates are evidence for go-auth, not a commitment by it.
-
-## Progress
-
-slices 5/5 committed · standards ✓ (fa09190, d9fc3a0) · spec ✓ no gaps · editor ✓
 
 ## Decisions
 
