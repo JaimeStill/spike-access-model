@@ -1,6 +1,7 @@
 package document
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -19,8 +20,10 @@ type handler struct {
 }
 
 // Routes builds the domain's route group, /documents: the list, the read by
-// ID, the create, and the rename, a PUT by ID that names the document's
-// current version in If-Match. limits is the list's paging policy, and
+// ID, the create, the rename, a PUT by ID that names the document's current
+// version in If-Match, and a document's labels: their list, a GET of
+// /{id}/labels, and a PUT and a DELETE of /{id}/labels/{label}, which put
+// the label on and take it off and answer 204. limits is the list's paging policy, and
 // logger records the cause of every 5xx the group sends. The group needs
 // caller.Require in front of it.
 func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
@@ -31,6 +34,9 @@ func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group
 	g.HandleErr("GET", "/{id}", h.find)
 	g.HandleErr("POST", "", h.create)
 	g.HandleErr("PUT", "/{id}", h.rename)
+	g.HandleErr("GET", "/{id}/labels", h.labels)
+	g.HandleErr("PUT", "/{id}/labels/{label}", h.addLabel)
+	g.HandleErr("DELETE", "/{id}/labels/{label}", h.removeLabel)
 	return g
 }
 
@@ -107,12 +113,54 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) error {
 	return web.WriteJSON(w, http.StatusOK, renamed)
 }
 
+func (h *handler) labels(w http.ResponseWriter, r *http.Request) error {
+	subject, err := caller.From(r.Context())
+	if err != nil {
+		return err
+	}
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	labels, err := h.service.Labels(r.Context(), subject, id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, labels)
+}
+
+func (h *handler) addLabel(w http.ResponseWriter, r *http.Request) error {
+	return h.changeLabel(w, r, h.service.AddLabel)
+}
+
+func (h *handler) removeLabel(w http.ResponseWriter, r *http.Request) error {
+	return h.changeLabel(w, r, h.service.RemoveLabel)
+}
+
+func (h *handler) changeLabel(w http.ResponseWriter, r *http.Request, change func(context.Context, caller.Subject, string, string) error) error {
+	subject, err := caller.From(r.Context())
+	if err != nil {
+		return err
+	}
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	if err := change(r.Context(), subject, id, r.PathValue("label")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func status(err error) (web.Problem, bool) {
 	switch {
 	case errors.Is(err, ErrValidation):
 		return web.Problem{Status: http.StatusBadRequest}, true
 	case errors.Is(err, ErrUnitMissing):
 		return web.Problem{Status: http.StatusConflict, Detail: ErrUnitMissing.Error()}, true
+	case errors.Is(err, ErrLabelMissing):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrLabelMissing.Error()}, true
 	}
 	return web.Problem{}, false
 }

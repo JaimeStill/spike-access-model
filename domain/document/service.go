@@ -62,6 +62,38 @@ func (s *Service) Rename(ctx context.Context, subject caller.Subject, id string,
 	return s.store.rename(ctx, subject, id, version, r)
 }
 
+// AddLabel puts the named label on the document with the given ID, or
+// leaves the label it carries as it is, without changing the document's
+// version. subject needn't hold the label, and from the next read the label
+// decides whether subject passes. A document that does not exist, or that
+// subject may not label, is sql.ErrNoRows for any label; a label that does
+// not exist is [ErrLabelMissing]; and a label that is not UTF-8 or holds a
+// NUL character is [ErrValidation].
+func (s *Service) AddLabel(ctx context.Context, subject caller.Subject, id, label string) error {
+	if err := validLabel(label); err != nil {
+		return err
+	}
+	return s.store.changeLabel(ctx, subject, id, label, s.store.addLabel)
+}
+
+// RemoveLabel takes the named label off the document with the given ID, or
+// leaves a document that does not carry it as it is, without changing the
+// document's version. It refuses what [Service.AddLabel] refuses, with the
+// same errors.
+func (s *Service) RemoveLabel(ctx context.Context, subject caller.Subject, id, label string) error {
+	if err := validLabel(label); err != nil {
+		return err
+	}
+	return s.store.changeLabel(ctx, subject, id, label, s.store.removeLabel)
+}
+
+// Labels returns the labels on the document with the given ID, by set and
+// then name, and none when it carries none; a document that does not exist,
+// or that subject may not read, is sql.ErrNoRows.
+func (s *Service) Labels(ctx context.Context, subject caller.Subject, id string) ([]Label, error) {
+	return s.store.listLabels(ctx, subject, id)
+}
+
 // Seed is the domain's part of the named states, the rows a state holds
 // under "documents". The composition root hands it to data.NewSeeder.
 func (s *Service) Seed() data.Seed { return seed{s.store} }

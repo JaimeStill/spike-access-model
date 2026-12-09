@@ -22,6 +22,7 @@ const (
 	readCapability   = "spike.document.read"
 	createCapability = "spike.document.create"
 	renameCapability = "spike.document.rename"
+	labelCapability  = "spike.document.label"
 )
 
 //go:embed statements/*.sql
@@ -35,6 +36,10 @@ type store struct {
 	createRows  query.Rows[Identity]
 	seedRow     query.Statement
 	renameGuard query.Guard
+	addLabel    query.Statement
+	removeLabel query.Statement
+	labelKnown  query.Rows[bool]
+	labels      query.Rows[Label]
 }
 
 func newStore(db *data.Database, resources *access.Store) *store {
@@ -47,6 +52,10 @@ func newStore(db *data.Database, resources *access.Store) *store {
 		createRows:  stmts.Statement("create").Scan(query.Scanner[Identity]()),
 		seedRow:     stmts.Statement("seed"),
 		renameGuard: stmts.Statement("rename").Guarded(stmts.Statement("version"), "version"),
+		addLabel:    stmts.Statement("add_label"),
+		removeLabel: stmts.Statement("remove_label"),
+		labelKnown:  stmts.Statement("label_known").Scan(query.Scalar[bool]),
+		labels:      stmts.Statement("labels").Scan(query.Scanner[Label]()),
 	}
 	db.Register("document", s)
 	return s
@@ -94,6 +103,34 @@ func (s *store) rename(ctx context.Context, subject caller.Subject, id string, v
 		return Identity{}, err
 	}
 	return Identity{ID: id, Version: v}, nil
+}
+
+func (s *store) changeLabel(ctx context.Context, subject caller.Subject, id, label string, change query.Statement) error {
+	args := data.Scope(subject, labelCapability).With("id", id).With("label", label)
+	n, err := change.Exec(ctx, s.db, args)
+	if err != nil || n > 0 {
+		return err
+	}
+	known, err := s.labelKnown.One(ctx, s.db, args)
+	if err != nil {
+		return err
+	}
+	if !known {
+		return ErrLabelMissing
+	}
+	return nil
+}
+
+func (s *store) listLabels(ctx context.Context, subject caller.Subject, id string) ([]Label, error) {
+	args := data.Scope(subject, readCapability).With("id", id)
+	labels, err := s.labels.All(ctx, s.db, args)
+	if err != nil || len(labels) > 0 {
+		return labels, err
+	}
+	if _, err := s.find(ctx, subject, id); err != nil {
+		return nil, err
+	}
+	return []Label{}, nil
 }
 
 type seed struct{ store *store }

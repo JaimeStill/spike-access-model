@@ -187,7 +187,8 @@ func TestRoles_EachIncludesTheOneBefore(t *testing.T) {
 	want := map[string][]string{
 		"reader":   {"spike.document.read", "spike.unit.read"},
 		"editor":   {"spike.document.create", "spike.document.read", "spike.document.rename", "spike.unit.read"},
-		"operator": {"spike.document.create", "spike.document.read", "spike.document.rename", "spike.unit.create", "spike.unit.read"},
+		"operator": {"spike.document.create", "spike.document.label", "spike.document.read", "spike.document.rename", "spike.unit.create", "spike.unit.read"},
+		"labeler":  {"spike.document.label", "spike.document.read", "spike.unit.read"},
 	}
 	if !maps.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("roles = %v, want %v", got, want)
