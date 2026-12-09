@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
@@ -18,6 +19,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
 	"github.com/JaimeStill/spike-access-model/internal/domaintest"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
@@ -30,7 +32,7 @@ var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return unit.Routes(unit.New(db), limits, logger)
+		return unit.Routes(unit.New(db, access.New(db.Dialect())), limits, logger)
 	}, responses...)
 }
 
@@ -43,20 +45,26 @@ func units(names ...string) sqltest.Response {
 	return r
 }
 
+var (
+	added    = sqltest.Response{Affected: 1}
+	identity = sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{unitID, int64(1)}}}
+)
+
 func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 	for name, tc := range map[string]struct {
-		body string
-		args []any
+		body     string
+		parent   any
+		unitName string
 	}{
-		"a root":                {`{"name":"Acme"}`, []any{nil, "Acme"}},
-		"a root by null":        {`{"parent_id":null,"name":"Acme"}`, []any{nil, "Acme"}},
-		"a child":               {`{"parent_id":"` + parentID + `","name":"Acme"}`, []any{parentID, "Acme"}},
-		"a child by a urn":      {`{"parent_id":"urn:uuid:` + parentID + `","name":"Acme"}`, []any{parentID, "Acme"}},
-		"the longest name":      {`{"name":"` + strings.Repeat("é", 200) + `"}`, []any{nil, strings.Repeat("é", 200)}},
-		"a name with its space": {`{"name":"Acme West"}`, []any{nil, "Acme West"}},
+		"a root":                {`{"name":"Acme"}`, nil, "Acme"},
+		"a root by null":        {`{"parent_id":null,"name":"Acme"}`, nil, "Acme"},
+		"a child":               {`{"parent_id":"` + parentID + `","name":"Acme"}`, parentID, "Acme"},
+		"a child by a urn":      {`{"parent_id":"urn:uuid:` + parentID + `","name":"Acme"}`, parentID, "Acme"},
+		"the longest name":      {`{"name":"` + strings.Repeat("é", 200) + `"}`, nil, strings.Repeat("é", 200)},
+		"a name with its space": {`{"name":"Acme West"}`, nil, "Acme West"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{unitID, int64(1)}}})
+			h, db := routes(t, added, added, identity)
 			rec := domaintest.Send(h, "POST", "/units", tc.body)
 			if got := domaintest.Decode[unit.Identity](t, rec, http.StatusCreated); got != (unit.Identity{ID: unitID, Version: 1}) {
 				t.Errorf("identity = %+v", got)
@@ -64,8 +72,31 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 			if got := rec.Header().Get("Location"); got != "/units/"+unitID {
 				t.Errorf("Location = %q, want the unit's path", got)
 			}
-			if calls := db.Calls(); len(calls) != 1 || !slices.Equal(calls[0].Args, tc.args) {
-				t.Errorf("calls = %+v, want one create bound to %v", calls, tc.args)
+			if got, want := domaintest.Ops(db), []sqltest.Op{sqltest.OpBegin, sqltest.OpExec, sqltest.OpExec, sqltest.OpQuery, sqltest.OpCommit}; !slices.Equal(got, want) {
+				t.Fatalf("calls = %v, want the resource, its ancestors, and the unit in one transaction, %v", got, want)
+			}
+			resource, created := db.Calls()[1].Args, db.Calls()[3].Args
+			id := resource[0]
+			if got := fmt.Sprint(id); uuid.MustParse(got)[6]>>4 != 7 {
+				t.Errorf("ID = %s, want a version 7 UUID", got)
+			}
+			if !slices.Equal(resource, []any{id, tc.parent, true}) || !slices.Equal(created, []any{id, tc.parent, tc.unitName}) {
+				t.Errorf("resource = %v, unit = %v, want one ID, under %v, named %q", resource, created, tc.parent, tc.unitName)
+			}
+		})
+	}
+}
+
+func TestCreate_ARefusalRollsTheTransactionBack(t *testing.T) {
+	for name, responses := range map[string][]sqltest.Response{
+		"the resource refused": {domaintest.ParentRefused()},
+		"the unit refused":     {added, added, domaintest.Violation(sqlate.ErrUniqueViolation)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, responses...)
+			domaintest.Send(h, "POST", "/units", `{"name":"Acme"}`)
+			if ops := domaintest.Ops(db); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
+				t.Errorf("calls = %v, want a rollback and no commit", ops)
 			}
 		})
 	}
@@ -114,20 +145,21 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 
 func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
-		response     sqltest.Response
+		responses    []sqltest.Response
 		method, path string
 		status       int
 		detail       string
 	}{
-		"a duplicate sibling name": {domaintest.Violation(sqlate.ErrUniqueViolation), "POST", "/units", http.StatusConflict, "a unit with that name already exists under the same parent"},
-		"a missing parent":         {domaintest.Violation(sqlate.ErrForeignKeyViolation), "POST", "/units", http.StatusConflict, "the parent unit does not exist"},
-		"a breached check":         {domaintest.Violation(sqlate.ErrCheckViolation), "POST", "/units", http.StatusInternalServerError, ""},
-		"an unknown ID":            {units(), "GET", "/units/" + unitID, http.StatusNotFound, ""},
-		"a value not of its type":  {sqltest.Response{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}, "GET", "/units?parent_id=nope", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
-		"an unreachable database":  {sqltest.Response{Err: fmt.Errorf("%w: %s", sqlate.ErrConnectionFailed, domaintest.EngineText)}, "GET", "/units", http.StatusServiceUnavailable, ""},
+		"a duplicate sibling name": {[]sqltest.Response{added, added, domaintest.Violation(sqlate.ErrUniqueViolation)}, "POST", "/units", http.StatusConflict, "a unit with that name already exists under the same parent"},
+		"a missing parent":         {[]sqltest.Response{domaintest.ParentRefused()}, "POST", "/units", http.StatusConflict, "the parent unit does not exist"},
+		"an ID already in use":     {[]sqltest.Response{domaintest.Violation(sqlate.ErrUniqueViolation)}, "POST", "/units", http.StatusInternalServerError, ""},
+		"a breached check":         {[]sqltest.Response{added, added, domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/units", http.StatusInternalServerError, ""},
+		"an unknown ID":            {[]sqltest.Response{units()}, "GET", "/units/" + unitID, http.StatusNotFound, ""},
+		"a value not of its type":  {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}}, "GET", "/units?parent_id=nope", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
+		"an unreachable database":  {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrConnectionFailed, domaintest.EngineText)}}, "GET", "/units", http.StatusServiceUnavailable, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, _ := routes(t, tc.response)
+			h, _ := routes(t, tc.responses...)
 			rec := domaintest.Send(h, tc.method, tc.path, `{"name":"Acme"}`)
 			if problem := domaintest.Decode[web.Problem](t, rec, tc.status); problem.Detail != tc.detail {
 				t.Errorf("detail = %q, want %q", problem.Detail, tc.detail)

@@ -5,12 +5,14 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 //go:embed statements/*.sql
@@ -18,15 +20,17 @@ var files embed.FS
 
 type store struct {
 	db         *data.Database
+	resources  *access.Store
 	stmts      *query.Statements
 	view       query.Projection[Unit]
 	createRows query.Rows[Identity]
 }
 
-func newStore(db *data.Database) *store {
+func newStore(db *data.Database, resources *access.Store) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	s := &store{
 		db:         db,
+		resources:  resources,
 		stmts:      stmts,
 		view:       stmts.Statement("unit_view").Project(query.Scanner[Unit]()),
 		createRows: stmts.Statement("create").Scan(query.Scanner[Identity]()),
@@ -49,16 +53,23 @@ func (s *store) find(ctx context.Context, id string) (Unit, error) {
 }
 
 func (s *store) create(ctx context.Context, c CreateUnit) (Identity, error) {
-	args := query.Args{"parent_id": nil, "name": c.Name}
+	id := uuid.NewV7()
+	args := query.Args{"id": id.String(), "parent_id": nil, "name": c.Name}
 	if c.ParentID != nil {
 		args["parent_id"] = c.ParentID.String()
 	}
-	id, err := s.createRows.One(ctx, s.db, args)
-	switch {
-	case errors.Is(err, sqlate.ErrUniqueViolation):
-		return Identity{}, fmt.Errorf("%w: %w", ErrNameTaken, err)
-	case errors.Is(err, sqlate.ErrForeignKeyViolation):
-		return Identity{}, fmt.Errorf("%w: %w", ErrParentMissing, err)
-	}
-	return id, err
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Identity, error) {
+		err := s.resources.AddResource(ctx, tx, access.Resource{ID: id, ParentID: c.ParentID, Container: true})
+		if errors.Is(err, access.ErrParentRefused) {
+			return Identity{}, fmt.Errorf("%w: %w", ErrParentMissing, err)
+		}
+		if err != nil {
+			return Identity{}, err
+		}
+		created, err := s.createRows.One(ctx, tx, args)
+		if errors.Is(err, sqlate.ErrUniqueViolation) {
+			return Identity{}, fmt.Errorf("%w: %w", ErrNameTaken, err)
+		}
+		return created, err
+	}, nil)
 }

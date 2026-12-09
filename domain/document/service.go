@@ -6,6 +6,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 // Service is the document domain service, one method per endpoint. Queries
@@ -15,9 +16,10 @@ type Service struct {
 }
 
 // New builds the service over the database the domains share and registers
-// its statements for the startup check. It performs no I/O.
-func New(db *data.Database) *Service {
-	return &Service{store: newStore(db)}
+// its statements for the startup check. resources adds each document's resource.
+// It performs no I/O.
+func New(db *data.Database, resources *access.Store) *Service {
+	return &Service{store: newStore(db, resources)}
 }
 
 // List returns one page of documents and the read's paging, honoring the
@@ -33,8 +35,10 @@ func (s *Service) Find(ctx context.Context, id string) (Document, error) {
 	return s.store.find(ctx, id)
 }
 
-// Create creates a document and returns its identity. An invalid input is
-// [ErrValidation], and a unit that does not exist is [ErrUnitMissing].
+// Create creates a document and its resource in one transaction and returns
+// the document's identity; the two share an ID, and the unit is the
+// resource's parent. An invalid input is [ErrValidation], and a unit that
+// does not exist is [ErrUnitMissing].
 func (s *Service) Create(ctx context.Context, c CreateDocument) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err

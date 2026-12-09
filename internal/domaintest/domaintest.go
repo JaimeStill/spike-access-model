@@ -63,6 +63,25 @@ func Decode[T any](t testing.TB, rec *httptest.ResponseRecorder, status int) T {
 	return v
 }
 
+// ParentRefused returns the response of a resource whose parent does not
+// exist or can't contain it, with [EngineText] as the engine's message.
+func ParentRefused() sqltest.Response {
+	return sqltest.Response{Err: &sqlate.ConstraintError{
+		Constraint: "access_fk_resource_parent",
+		Class:      sqlate.ErrForeignKeyViolation,
+		Err:        errors.New(EngineText),
+	}}
+}
+
+// Ops returns the kind of each call rec recorded, in order.
+func Ops(rec *sqltest.Recorder) []sqltest.Op {
+	var ops []sqltest.Op
+	for _, call := range rec.Calls() {
+		ops = append(ops, call.Op)
+	}
+	return ops
+}
+
 // Violation returns the response of a statement that breached a constraint
 // of the given class, such as sqlate.ErrUniqueViolation.
 func Violation(class error) sqltest.Response {

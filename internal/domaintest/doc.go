@@ -9,4 +9,6 @@
 //   - [Decode], which reads a recorded response's JSON body
 //   - [Violation], the response of a breached constraint, and [EngineText]
 //     and [Constraint], what it holds that no response body may
+//   - [ParentRefused], the response of a resource its parent can't contain
+//   - [Ops], the kinds of the calls the driver recorded
 package domaintest

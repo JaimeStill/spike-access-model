@@ -262,6 +262,7 @@ func TestRun_UnreachableDatabaseStopsTheStart(t *testing.T) {
 
 func TestRun_StatementNotMatchingTheSchemaStopsTheStart(t *testing.T) {
 	for statement, text := range map[string]string{
+		"access: query: add_resource":    "INSERT INTO access_resource (",
 		"unit: query: create":            "INSERT INTO unit",
 		"unit: query: unit_view":         "FROM unit",
 		"document: query: create":        "INSERT INTO document",

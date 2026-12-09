@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
@@ -19,6 +20,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/internal/domaintest"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
@@ -32,7 +34,7 @@ var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return document.Routes(document.New(db), limits, logger)
+		return document.Routes(document.New(db, access.New(db.Dialect())), limits, logger)
 	}, responses...)
 }
 
@@ -53,19 +55,24 @@ func versions(current ...int64) sqltest.Response {
 	return r
 }
 
+var (
+	added    = sqltest.Response{Affected: 1}
+	identity = sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{documentID, int64(1)}}}
+)
+
 func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 	longest := strings.Repeat("é", 200)
 	for name, tc := range map[string]struct {
-		body string
-		args []any
+		body        string
+		unit, title string
 	}{
-		"a document":        {`{"unit_id":"` + unitID + `","title":"The plan"}`, []any{unitID, "The plan"}},
-		"a unit by a urn":   {`{"unit_id":"urn:uuid:` + unitID + `","title":"Plan"}`, []any{unitID, "Plan"}},
-		"the nil unit":      {`{"unit_id":"` + nilID + `","title":"Plan"}`, []any{nilID, "Plan"}},
-		"the longest title": {`{"unit_id":"` + unitID + `","title":"` + longest + `"}`, []any{unitID, longest}},
+		"a document":        {`{"unit_id":"` + unitID + `","title":"The plan"}`, unitID, "The plan"},
+		"a unit by a urn":   {`{"unit_id":"urn:uuid:` + unitID + `","title":"Plan"}`, unitID, "Plan"},
+		"the nil unit":      {`{"unit_id":"` + nilID + `","title":"Plan"}`, nilID, "Plan"},
+		"the longest title": {`{"unit_id":"` + unitID + `","title":"` + longest + `"}`, unitID, longest},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{documentID, int64(1)}}})
+			h, db := routes(t, added, identity)
 			rec := domaintest.Send(h, "POST", "/documents", tc.body)
 			if got := domaintest.Decode[document.Identity](t, rec, http.StatusCreated); got != (document.Identity{ID: documentID, Version: 1}) {
 				t.Errorf("identity = %+v", got)
@@ -73,8 +80,31 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 			if got := rec.Header().Get("Location"); got != "/documents/"+documentID {
 				t.Errorf("Location = %q, want the document's path", got)
 			}
-			if calls := db.Calls(); len(calls) != 1 || !slices.Equal(calls[0].Args, tc.args) {
-				t.Errorf("calls = %+v, want one create bound to %v", calls, tc.args)
+			if got, want := domaintest.Ops(db), []sqltest.Op{sqltest.OpBegin, sqltest.OpExec, sqltest.OpQuery, sqltest.OpCommit}; !slices.Equal(got, want) {
+				t.Fatalf("calls = %v, want the resource and the document in one transaction, %v", got, want)
+			}
+			resource, created := db.Calls()[1].Args, db.Calls()[2].Args
+			id := resource[0]
+			if got := fmt.Sprint(id); uuid.MustParse(got)[6]>>4 != 7 {
+				t.Errorf("ID = %s, want a version 7 UUID", got)
+			}
+			if !slices.Equal(resource, []any{id, tc.unit, false}) || !slices.Equal(created, []any{id, tc.unit, tc.title}) {
+				t.Errorf("resource = %v, document = %v, want one ID, in %s, titled %q", resource, created, tc.unit, tc.title)
+			}
+		})
+	}
+}
+
+func TestCreate_ARefusalRollsTheTransactionBack(t *testing.T) {
+	for name, responses := range map[string][]sqltest.Response{
+		"the resource refused": {domaintest.ParentRefused()},
+		"the document refused": {added, domaintest.Violation(sqlate.ErrCheckViolation)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, responses...)
+			domaintest.Send(h, "POST", "/documents", `{"unit_id":"`+unitID+`","title":"Plan"}`)
+			if ops := domaintest.Ops(db); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
+				t.Errorf("calls = %v, want a rollback and no commit", ops)
 			}
 		})
 	}
@@ -144,8 +174,9 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 		status             int
 		detail             string
 	}{
-		"create: a missing unit":           {[]sqltest.Response{domaintest.Violation(sqlate.ErrForeignKeyViolation)}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
-		"create: a breached check":         {[]sqltest.Response{domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"create: a missing unit":           {[]sqltest.Response{domaintest.ParentRefused()}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
+		"create: an ID already in use":     {[]sqltest.Response{domaintest.Violation(sqlate.ErrUniqueViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"create: a breached check":         {[]sqltest.Response{added, domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
 		"find: an unknown ID":              {[]sqltest.Response{documents()}, "GET", "/documents/" + documentID, "", http.StatusNotFound, ""},
 		"list: a value not of its type":    {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}}, "GET", "/documents?unit_id=nope", "", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
 		"list: an unreachable database":    {[]sqltest.Response{unreachable}, "GET", "/documents", "", http.StatusServiceUnavailable, ""},

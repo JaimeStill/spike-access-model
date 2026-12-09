@@ -5,12 +5,14 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 //go:embed statements/*.sql
@@ -18,16 +20,18 @@ var files embed.FS
 
 type store struct {
 	db          *data.Database
+	resources   *access.Store
 	stmts       *query.Statements
 	view        query.Projection[Document]
 	createRows  query.Rows[Identity]
 	renameGuard query.Guard
 }
 
-func newStore(db *data.Database) *store {
+func newStore(db *data.Database, resources *access.Store) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	s := &store{
 		db:          db,
+		resources:   resources,
 		stmts:       stmts,
 		view:        stmts.Statement("document_view").Project(query.Scanner[Document]()),
 		createRows:  stmts.Statement("create").Scan(query.Scanner[Identity]()),
@@ -51,11 +55,17 @@ func (s *store) find(ctx context.Context, id string) (Document, error) {
 }
 
 func (s *store) create(ctx context.Context, c CreateDocument) (Identity, error) {
-	id, err := s.createRows.One(ctx, s.db, query.Args{"unit_id": c.UnitID.String(), "title": c.Title})
-	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
-		return Identity{}, fmt.Errorf("%w: %w", ErrUnitMissing, err)
-	}
-	return id, err
+	id := uuid.NewV7()
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Identity, error) {
+		err := s.resources.AddResource(ctx, tx, access.Resource{ID: id, ParentID: c.UnitID})
+		if errors.Is(err, access.ErrParentRefused) {
+			return Identity{}, fmt.Errorf("%w: %w", ErrUnitMissing, err)
+		}
+		if err != nil {
+			return Identity{}, err
+		}
+		return s.createRows.One(ctx, tx, query.Args{"id": id.String(), "unit_id": c.UnitID.String(), "title": c.Title})
+	}, nil)
 }
 
 func (s *store) rename(ctx context.Context, id string, version int64, r RenameDocument) (Identity, error) {

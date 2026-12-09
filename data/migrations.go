@@ -11,8 +11,9 @@ import (
 var migrationFiles embed.FS
 
 // Migrations returns the service's own migration set, named "app", from
-// NNNN_name.{up,down}.sql under migrations/. A layout defect is a wiring
-// defect and panics.
+// NNNN_name.{up,down}.sql under migrations/. They reference sdk/access's
+// tables, so the composition root declares the set above access.Migrations.
+// A layout defect is a wiring defect and panics.
 func Migrations() migrate.Set {
 	ms, err := migrate.Files(migrationFiles, "migrations")
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 // Service is the unit domain service, one method per endpoint. Queries
@@ -15,9 +16,10 @@ type Service struct {
 }
 
 // New builds the service over the database the domains share and registers
-// its statements for the startup check. It performs no I/O.
-func New(db *data.Database) *Service {
-	return &Service{store: newStore(db)}
+// its statements for the startup check. resources adds each unit's resource.
+// It performs no I/O.
+func New(db *data.Database, resources *access.Store) *Service {
+	return &Service{store: newStore(db, resources)}
 }
 
 // List returns one page of units and the read's paging, honoring the
@@ -32,7 +34,8 @@ func (s *Service) Find(ctx context.Context, id string) (Unit, error) {
 	return s.store.find(ctx, id)
 }
 
-// Create creates a unit and returns its identity. An invalid input is
+// Create creates a unit and its resource, a container, in one transaction
+// and returns the unit's identity; the two share an ID and a parent. An invalid input is
 // [ErrValidation], a name a sibling has is [ErrNameTaken], and a parent
 // that does not exist is [ErrParentMissing].
 func (s *Service) Create(ctx context.Context, c CreateUnit) (Identity, error) {
