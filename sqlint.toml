@@ -4,14 +4,20 @@ engine = "github.com/standards-lab/sqlate/postgres"
 
 [sources]
 sql = "github.com/standards-lab/sqlate"
+access = "sdk/access/patterns"
 
 [statements]
-dirs = ["domain/*/statements"]
+dirs = ["data/statements", "domain/*/statements", "sdk/access/statements"]
 verb_named = true
 delimiter = true
 native_forms = true
 guard = true
 
+[patterns]
+dirs = ["sdk/access/patterns"]
+delimiter = true
+native_forms = true
+
 [migrations]
-dirs = ["data/migrations"]
+dirs = ["data/migrations", "sdk/access/migrations"]
 single_statement = true

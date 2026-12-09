@@ -26,7 +26,7 @@ what the workspace takes from it. Tokens, login, and group sync belong to spike-
 Each item's result gets its own page under `docs/`, linked here when it lands.
 
 1. One predicate decides unit, document, and service-wide grants, for people and machines, on lists,
-   totals, single reads, and commands.
+   totals, single reads, and commands: [One predicate decides](../docs/one-predicate.md).
 2. Nested groups work through a recursive query and a closure table, compared on reads and on
    membership changes.
 3. Labels block a reader despite any grant, in `all` and `any` sets.
@@ -41,10 +41,13 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 
 ## Capability map
 
-- **access** (planned): `sdk/access`, the subjects, resources, grants, groups, labels, and the scope
-  predicate, with its own migration set
+- **access** (built): [`sdk/access`](../sdk/access/), the subjects, resources, roles, grants, and
+  the scope predicate, with its own migration set
+- **groups** (planned): nested groups that hold grants, in `sdk/access` and its predicate
+- **labels** (planned): label sets that block a reader despite a grant, in `sdk/access` and its
+  predicate
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
-  in PostgreSQL; it authorizes nothing without `sdk/access`
+  in PostgreSQL and authorizes every API route with the `sdk/access` predicate
 - **warden** (built): the CLI with one command per route of the service's API, its own module at
   [`tools/warden`](../tools/warden/)
 - **dataset** (planned): the generated data at both sizes, and the expected results computed

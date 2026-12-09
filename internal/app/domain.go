@@ -17,11 +17,11 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 }
 
 func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
-	return unit.New(s.Use(n.SQL)), nil
+	return unit.New(s.Use(n.SQL), s.Use(n.Access)), nil
 }
 
 func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
-	return document.New(s.Use(n.SQL)), nil
+	return document.New(s.Use(n.SQL), s.Use(n.Access)), nil
 }
 
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {

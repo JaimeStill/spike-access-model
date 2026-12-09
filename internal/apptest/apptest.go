@@ -6,10 +6,12 @@ import (
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-database"
+	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/internal/app"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 // ScriptDatabase replaces a's database node with a pool over the scripted
@@ -29,10 +31,14 @@ func ScriptDatabase(t testing.TB, a *app.App, responses ...sqltest.Response) *sq
 // SchemaCurrent returns the responses the schema node reads when it starts
 // on a database that already holds every migration.
 func SchemaCurrent() []sqltest.Response {
-	history := sqltest.Response{Columns: []string{"version", "name", "dirty"}}
-	for _, m := range data.Migrations().Migrations {
-		history.Rows = append(history.Rows, []driver.Value{int64(m.Version), m.Name, false})
+	var responses []sqltest.Response
+	for _, set := range []migrate.Set{access.Migrations(), data.Migrations()} {
+		historyExists := sqltest.Response{Columns: []string{"count"}, Rows: [][]driver.Value{{int64(1)}}}
+		history := sqltest.Response{Columns: []string{"version", "name", "dirty"}}
+		for _, m := range set.Migrations {
+			history.Rows = append(history.Rows, []driver.Value{int64(m.Version), m.Name, false})
+		}
+		responses = append(responses, historyExists, history)
 	}
-	historyExists := sqltest.Response{Columns: []string{"count"}, Rows: [][]driver.Value{{int64(1)}}}
-	return []sqltest.Response{historyExists, history}
+	return responses
 }

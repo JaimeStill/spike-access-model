@@ -5,20 +5,24 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/sqltest"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/internal/domaintest"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
@@ -27,12 +31,18 @@ const (
 	nilID      = "00000000-0000-0000-0000-000000000000"
 )
 
+const (
+	readCapability   = "spike.document.read"
+	createCapability = "spike.document.create"
+	renameCapability = "spike.document.rename"
+)
+
 var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return document.Routes(document.New(db), limits, logger)
+		return document.Routes(document.New(db, access.New(db.Dialect())), limits, logger)
 	}, responses...)
 }
 
@@ -53,19 +63,25 @@ func versions(current ...int64) sqltest.Response {
 	return r
 }
 
+var (
+	added    = sqltest.Response{Affected: 1}
+	identity = sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{documentID, int64(1)}}}
+	noRow    = sqltest.Response{Columns: []string{"id", "version"}}
+)
+
 func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 	longest := strings.Repeat("é", 200)
 	for name, tc := range map[string]struct {
-		body string
-		args []any
+		body        string
+		unit, title string
 	}{
-		"a document":        {`{"unit_id":"` + unitID + `","title":"The plan"}`, []any{unitID, "The plan"}},
-		"a unit by a urn":   {`{"unit_id":"urn:uuid:` + unitID + `","title":"Plan"}`, []any{unitID, "Plan"}},
-		"the nil unit":      {`{"unit_id":"` + nilID + `","title":"Plan"}`, []any{nilID, "Plan"}},
-		"the longest title": {`{"unit_id":"` + unitID + `","title":"` + longest + `"}`, []any{unitID, longest}},
+		"a document":        {`{"unit_id":"` + unitID + `","title":"The plan"}`, unitID, "The plan"},
+		"a unit by a urn":   {`{"unit_id":"urn:uuid:` + unitID + `","title":"Plan"}`, unitID, "Plan"},
+		"the nil unit":      {`{"unit_id":"` + nilID + `","title":"Plan"}`, nilID, "Plan"},
+		"the longest title": {`{"unit_id":"` + unitID + `","title":"` + longest + `"}`, unitID, longest},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{documentID, int64(1)}}})
+			h, db := routes(t, added, identity)
 			rec := domaintest.Send(h, "POST", "/documents", tc.body)
 			if got := domaintest.Decode[document.Identity](t, rec, http.StatusCreated); got != (document.Identity{ID: documentID, Version: 1}) {
 				t.Errorf("identity = %+v", got)
@@ -73,8 +89,32 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 			if got := rec.Header().Get("Location"); got != "/documents/"+documentID {
 				t.Errorf("Location = %q, want the document's path", got)
 			}
-			if calls := db.Calls(); len(calls) != 1 || !slices.Equal(calls[0].Args, tc.args) {
-				t.Errorf("calls = %+v, want one create bound to %v", calls, tc.args)
+			if got, want := db.Ops(), []sqltest.Op{sqltest.OpBegin, sqltest.OpExec, sqltest.OpQuery, sqltest.OpCommit}; !slices.Equal(got, want) {
+				t.Fatalf("calls = %v, want the resource and the document in one transaction, %v", got, want)
+			}
+			resource, created := db.Calls()[1].Args, db.Calls()[2].Args
+			id := resource[0]
+			if got := fmt.Sprint(id); uuid.MustParse(got)[6]>>4 != 7 {
+				t.Errorf("ID = %s, want a version 7 UUID", got)
+			}
+			if !slices.Equal(resource, []any{id, tc.unit, false}) || !slices.Equal(created, []any{tc.title, id, domaintest.Caller, createCapability}) {
+				t.Errorf("resource = %v, document = %v, want one ID, in %s, titled %q, created as the caller with %s", resource, created, tc.unit, tc.title, createCapability)
+			}
+		})
+	}
+}
+
+func TestCreate_ARefusalRollsTheTransactionBack(t *testing.T) {
+	for name, responses := range map[string][]sqltest.Response{
+		"the resource refused": {domaintest.ParentRefused()},
+		"the document refused": {added, domaintest.Violation(sqlate.ErrCheckViolation)},
+		"the caller refused":   {added, noRow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, responses...)
+			domaintest.Send(h, "POST", "/documents", `{"unit_id":"`+unitID+`","title":"Plan"}`)
+			if ops := db.Ops(); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
+				t.Errorf("calls = %v, want a rollback and no commit", ops)
 			}
 		})
 	}
@@ -144,13 +184,16 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 		status             int
 		detail             string
 	}{
-		"create: a missing unit":           {[]sqltest.Response{domaintest.Violation(sqlate.ErrForeignKeyViolation)}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
-		"create: a breached check":         {[]sqltest.Response{domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"create: a missing unit":           {[]sqltest.Response{domaintest.ParentRefused()}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
+		"create: a unit out of scope":      {[]sqltest.Response{added, noRow}, "POST", "/documents", body, http.StatusConflict, "the unit does not exist"},
+		"create: an ID already in use":     {[]sqltest.Response{domaintest.Violation(sqlate.ErrUniqueViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
+		"create: a breached check":         {[]sqltest.Response{added, domaintest.Violation(sqlate.ErrCheckViolation)}, "POST", "/documents", body, http.StatusInternalServerError, ""},
 		"find: an unknown ID":              {[]sqltest.Response{documents()}, "GET", "/documents/" + documentID, "", http.StatusNotFound, ""},
 		"list: a value not of its type":    {[]sqltest.Response{{Err: fmt.Errorf("%w: %s", sqlate.ErrInvalidValue, domaintest.EngineText)}}, "GET", "/documents?unit_id=nope", "", http.StatusBadRequest, "a filter or cursor value does not fit its field's type"},
 		"list: an unreachable database":    {[]sqltest.Response{unreachable}, "GET", "/documents", "", http.StatusServiceUnavailable, ""},
 		"rename: a stale version":          {[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, rename, http.StatusPreconditionFailed, "the If-Match version is not the current version"},
 		"rename: an unknown ID":            {[]sqltest.Response{{Affected: 0}, versions()}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
+		"rename: in scope at the check":    {[]sqltest.Response{{Affected: 0}, versions(3)}, "PUT", "/documents/" + documentID, rename, http.StatusNotFound, ""},
 		"rename: an unreachable database":  {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
 		"rename: unreachable at the check": {[]sqltest.Response{{Affected: 0}, unreachable}, "PUT", "/documents/" + documentID, rename, http.StatusServiceUnavailable, ""},
 	} {
@@ -176,8 +219,37 @@ func TestRename_AnswersTheNextVersion(t *testing.T) {
 		t.Errorf("identity = %+v, want the document at version 4", got)
 	}
 	calls := db.Calls()
-	if len(calls) != 1 || !slices.Equal(calls[0].Args, []any{"Final plan", documentID, int64(3)}) {
-		t.Errorf("calls = %+v, want one update bound to the title, the ID, and the version sent", calls)
+	if len(calls) != 1 || !slices.Equal(calls[0].Args, []any{"Final plan", documentID, int64(3), domaintest.Caller, renameCapability}) {
+		t.Errorf("calls = %+v, want one update bound to the title, the ID, the version sent, the caller, and %s", calls, renameCapability)
+	}
+}
+
+func TestCommands_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
+	const other = "00000000-0000-7000-8000-0000000000bb"
+	as := webtest.Header{Name: caller.Header, Value: other}
+	for name, tc := range map[string]struct {
+		responses          []sqltest.Response
+		method, path, body string
+		scoped             map[int][]any
+	}{
+		"create": {
+			[]sqltest.Response{added, identity}, "POST", "/documents", `{"unit_id":"` + unitID + `","title":"Plan"}`,
+			map[int][]any{2: {other, createCapability}},
+		},
+		"rename": {
+			[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, `{"title":"Plan"}`,
+			map[int][]any{0: {other, renameCapability}, 1: {other, renameCapability}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db := routes(t, tc.responses...)
+			domaintest.Send(h, tc.method, tc.path, tc.body, as, webtest.IfMatch(3))
+			for i, want := range tc.scoped {
+				if args := db.Calls()[i].Args; !slices.Equal(args[len(args)-2:], want) {
+					t.Errorf("call %d: args = %v, want %v last", i, args, want)
+				}
+			}
+		})
 	}
 }
 
@@ -191,8 +263,8 @@ func TestFind_AnswersTheDocument(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("document = %v, want %v", got, want)
 	}
-	if args := db.Calls()[0].Args; !slices.Equal(args, []any{documentID}) {
-		t.Errorf("args = %v, want the ID", args)
+	if args := db.Calls()[0].Args; !slices.Equal(args, []any{domaintest.Caller, readCapability, documentID}) {
+		t.Errorf("args = %v, want the caller, its capability, and the ID", args)
 	}
 }
 
@@ -211,7 +283,7 @@ func TestList_PagesAUnitByNumberThenByCursor(t *testing.T) {
 		t.Errorf("continued page = %+v", second)
 	}
 	for _, call := range db.Calls() {
-		if !strings.Contains(call.SQL, "q.unit_id = CAST($1 AS uuid)") || call.Args[0] != any(unitID) {
+		if !strings.Contains(call.SQL, "q.unit_id = CAST($3 AS uuid)") || call.Args[2] != any(unitID) {
 			t.Errorf("call = %q %v, want the unit's documents alone", call.SQL, call.Args)
 		}
 	}
@@ -227,5 +299,29 @@ func TestList_AnEmptyCollectionCountsZero(t *testing.T) {
 	rec := domaintest.Send(h, "GET", "/documents", "")
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"items":[],"page":1,"size":20,"total":0,"more":false}` {
 		t.Errorf("page = %s", got)
+	}
+}
+
+func TestReads_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
+	const other = "00000000-0000-7000-8000-0000000000bb"
+	firstReadsOnePastThePage := sqltest.WithTotal(documents("a", "b"), 2)
+	h, db := routes(t, firstReadsOnePastThePage, sqltest.WithTotal(documents("b"), 2), documents("a"))
+	send := func(id, path string) *httptest.ResponseRecorder {
+		return domaintest.Send(h, "GET", path, "", webtest.Header{Name: caller.Header, Value: id})
+	}
+
+	first := domaintest.Decode[web.Page[document.Document]](t, send(domaintest.Caller, "/documents?size=1"), http.StatusOK)
+	domaintest.Decode[web.Page[document.Document]](t, send(other, "/documents?size=1&cursor="+url.QueryEscape(first.Next)), http.StatusOK)
+	domaintest.Decode[document.Document](t, send(other, "/documents/"+documentID), http.StatusOK)
+	for i, want := range []string{domaintest.Caller, other, other} {
+		if args := db.Calls()[i].Args; !slices.Equal(args[:2], []any{want, readCapability}) {
+			t.Errorf("read %d: args = %v, want %s and %s first", i, args, want, readCapability)
+		}
+	}
+
+	for _, field := range []string{"access_subject", "access_capability"} {
+		if rec := send(other, "/documents?"+field+"="+domaintest.Caller); rec.Code != http.StatusBadRequest {
+			t.Errorf("a filter on %s = %d, want 400", field, rec.Code)
+		}
 	}
 }

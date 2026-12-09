@@ -5,50 +5,63 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-// Service is the document domain service, one method per endpoint. Queries
-// return data; commands validate their input and return [Identity] only.
+// Service is the document domain service, one method per endpoint and
+// [Service.Seed]. Queries return data; commands validate their input and
+// return [Identity] only.
 type Service struct {
 	store *store
 }
 
 // New builds the service over the database the domains share and registers
-// its statements for the startup check. It performs no I/O.
-func New(db *data.Database) *Service {
-	return &Service{store: newStore(db)}
+// its statements for the startup check. resources adds each document's
+// resource. It performs no I/O.
+func New(db *data.Database, resources *access.Store) *Service {
+	return &Service{store: newStore(db, resources)}
 }
 
-// List returns one page of documents and the read's paging, honoring the
-// query's page or cursor, sort, and filters. A filter on unit_id matches
-// the documents in that unit alone, not those in its descendants. A refused
-// query is the request's error, as [data.Read] states.
-func (s *Service) List(ctx context.Context, q web.Query) ([]Document, web.Paging, error) {
-	return s.store.list(ctx, q)
+// List returns one page of the documents subject may read and the read's
+// paging, honoring the query's page or cursor, sort, and filters. A filter on
+// unit_id matches the documents in that unit alone, not those in its
+// descendants. A refused query is the request's error, as [data.Read] states.
+func (s *Service) List(ctx context.Context, subject caller.Subject, q web.Query) ([]Document, web.Paging, error) {
+	return s.store.list(ctx, subject, q)
 }
 
-// Find returns the document with the given ID, or sql.ErrNoRows.
-func (s *Service) Find(ctx context.Context, id string) (Document, error) {
-	return s.store.find(ctx, id)
+// Find returns the document with the given ID, or sql.ErrNoRows when there is
+// none or subject may not read it.
+func (s *Service) Find(ctx context.Context, subject caller.Subject, id string) (Document, error) {
+	return s.store.find(ctx, subject, id)
 }
 
-// Create creates a document and returns its identity. An invalid input is
-// [ErrValidation], and a unit that does not exist is [ErrUnitMissing].
-func (s *Service) Create(ctx context.Context, c CreateDocument) (Identity, error) {
+// Create creates a document and its resource in one transaction and returns
+// the document's identity; the two share an ID, and the unit is the
+// resource's parent. An invalid input is [ErrValidation], and a unit that
+// does not exist, or in which subject may not create a document, is
+// [ErrUnitMissing]. It gives subject no grant on the document.
+func (s *Service) Create(ctx context.Context, subject caller.Subject, c CreateDocument) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err
 	}
-	return s.store.create(ctx, c)
+	return s.store.create(ctx, subject, c)
 }
 
 // Rename replaces the title of the document with the given ID, when the
 // document is at version, and returns its identity at the next version. An
 // invalid input is [ErrValidation], a document at another version is
-// query.ErrVersionMismatch, and one that does not exist is sql.ErrNoRows.
-func (s *Service) Rename(ctx context.Context, id string, version int64, r RenameDocument) (Identity, error) {
+// query.ErrVersionMismatch, and one that does not exist, or that subject may
+// not rename, is sql.ErrNoRows at any version.
+func (s *Service) Rename(ctx context.Context, subject caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
 	if err := r.Validate(); err != nil {
 		return Identity{}, err
 	}
-	return s.store.rename(ctx, id, version, r)
+	return s.store.rename(ctx, subject, id, version, r)
 }
+
+// Seed is the domain's part of the named states, the rows a state holds
+// under "documents". The composition root hands it to data.NewSeeder.
+func (s *Service) Seed() data.Seed { return seed{s.store} }

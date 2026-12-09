@@ -11,8 +11,8 @@ import (
 
 // Database is the database as a domain sees it: the session, and the
 // catalog a domain compiles its statements against. It also records each
-// domain's store, so the startup check covers every statement the service
-// runs with no list to keep in the composition root.
+// store built over it, so the startup check covers every statement the
+// service runs with no list to keep in the composition root.
 type Database struct {
 	*sqlate.DB
 	Catalog *query.Catalog
@@ -31,9 +31,9 @@ func New(db *sqlate.DB, catalog *query.Catalog) *Database {
 	return &Database{DB: db, Catalog: catalog}
 }
 
-// Register records store under its domain's name for [Database.Verify]. A
-// domain's constructor calls it once, at wiring; it is not safe for use
-// beside a running Verify.
+// Register records store under name, its domain's or its module's, for
+// [Database.Verify]. It is called once for each store, at wiring; it is not
+// safe for use beside a running Verify.
 func (d *Database) Register(name string, store query.Verifier) {
 	d.stores = append(d.stores, registered{name, store})
 }

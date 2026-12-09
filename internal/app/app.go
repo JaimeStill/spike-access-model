@@ -15,6 +15,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
 	"github.com/JaimeStill/spike-access-model/internal/config"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 // App is the application layer: the dependency graph that describes the
@@ -41,6 +42,7 @@ type Nodes struct {
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
 	SQL             *graph.Node[*data.Database]
+	Access          *graph.Node[*access.Store]
 
 	Unit     *graph.Node[*unit.Service]
 	Document *graph.Node[*document.Service]

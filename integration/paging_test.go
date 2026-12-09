@@ -12,12 +12,14 @@ import (
 	"github.com/standards-lab/go-web-sdk/webtest"
 )
 
-func pagesByNumber[T any](t *testing.T, c *webtest.Client, list string, size, total int) []T {
+const pageSize = 3
+
+func pagesByNumber[T any](t *testing.T, c *webtest.Client, as webtest.Header, list string, total int) []T {
 	t.Helper()
 	var items []T
-	last := (total + size - 1) / size
+	last := max(1, (total+pageSize-1)/pageSize)
 	for number := 1; number <= last; number++ {
-		p := webtest.Decode[web.Page[T]](t, c.Get(t, fmt.Sprintf("%s&size=%d&page=%d", list, size, number), asCaller), http.StatusOK)
+		p := webtest.Decode[web.Page[T]](t, c.Get(t, fmt.Sprintf("%s&size=%d&page=%d", list, pageSize, number), as), http.StatusOK)
 		if p.Total == nil || *p.Total != total || p.Page != number || p.More != (number < last) {
 			t.Errorf("%s page %d = %+v, want a total of %d", list, number, p, total)
 		}
@@ -26,13 +28,13 @@ func pagesByNumber[T any](t *testing.T, c *webtest.Client, list string, size, to
 	return items
 }
 
-func pagesByCursor[T any](t *testing.T, c *webtest.Client, list string, size, total int) []T {
+func pagesByCursor[T any](t *testing.T, c *webtest.Client, as webtest.Header, list string, total int) []T {
 	t.Helper()
 	var items []T
-	last := (total + size - 1) / size
+	last := max(1, (total+pageSize-1)/pageSize)
 	cursor := ""
 	for number := 1; number <= last; number++ {
-		p := webtest.Decode[web.Page[T]](t, c.Get(t, fmt.Sprintf("%s&size=%d&cursor=%s", list, size, url.QueryEscape(cursor)), asCaller), http.StatusOK)
+		p := webtest.Decode[web.Page[T]](t, c.Get(t, fmt.Sprintf("%s&size=%d&cursor=%s", list, pageSize, url.QueryEscape(cursor)), as), http.StatusOK)
 		if p.Total == nil || *p.Total != total || p.More != (number < last) || (p.Next != "") != p.More {
 			t.Fatalf("%s cursor page %d = %+v, want a total of %d", list, number, p, total)
 		}

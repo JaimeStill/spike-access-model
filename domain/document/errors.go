@@ -7,6 +7,7 @@ var (
 	// field's reason, it reaches the wire as a 400's detail.
 	ErrValidation = errors.New("invalid command")
 
-	// ErrUnitMissing reports a unit that does not exist.
+	// ErrUnitMissing reports a unit that does not exist or in which the
+	// caller may not create a document, two cases no response tells apart.
 	ErrUnitMissing = errors.New("the unit does not exist")
 )

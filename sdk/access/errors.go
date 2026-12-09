@@ -1,0 +1,52 @@
+package access
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/standards-lab/sqlate"
+)
+
+var (
+	// ErrSubjectExists reports a subject whose ID another already has.
+	ErrSubjectExists = errors.New("a subject with that ID already exists")
+
+	// ErrResourceExists reports a resource whose ID another already has.
+	ErrResourceExists = errors.New("a resource with that ID already exists")
+
+	// ErrParentRefused reports a parent that does not exist, can't contain
+	// other resources, or is the resource itself.
+	ErrParentRefused = errors.New("the parent does not exist or can't contain other resources")
+
+	// ErrSubjectMissing reports a grant to a subject that does not exist.
+	ErrSubjectMissing = errors.New("the subject does not exist")
+
+	// ErrRoleMissing reports a grant of a role that does not exist.
+	ErrRoleMissing = errors.New("the role does not exist")
+
+	// ErrResourceMissing reports a grant on a resource that does not exist.
+	ErrResourceMissing = errors.New("the resource does not exist")
+)
+
+var refusals = map[string]error{
+	"access_pk_subject":                  ErrSubjectExists,
+	"access_pk_resource":                 ErrResourceExists,
+	"access_uq_resource_container":       ErrResourceExists,
+	"access_uq_resource_parent":          ErrResourceExists,
+	"access_fk_resource_parent":          ErrParentRefused,
+	"access_cc_resource_parent_not_self": ErrParentRefused,
+	"access_fk_grant_subject":            ErrSubjectMissing,
+	"access_fk_grant_role":               ErrRoleMissing,
+	"access_fk_grant_resource":           ErrResourceMissing,
+}
+
+func classify(err error) error {
+	var violation *sqlate.ConstraintError
+	if !errors.As(err, &violation) {
+		return err
+	}
+	if refusal, ok := refusals[violation.Constraint]; ok {
+		return fmt.Errorf("%w: %w", refusal, err)
+	}
+	return err
+}

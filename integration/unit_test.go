@@ -38,7 +38,7 @@ func createUnit(t *testing.T, c *webtest.Client, parent any, name string) string
 }
 
 func TestUnits_CreateReadAndConflict(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	root := createUnit(t, c, nil, "Acme")
 	other := createUnit(t, c, nil, "Globex")
 	child := createUnit(t, c, root, "Sales")
@@ -73,7 +73,7 @@ func TestUnits_CreateReadAndConflict(t *testing.T) {
 }
 
 func TestUnits_InvalidInputIs400(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	for _, query := range []string{
 		"parent_id=nope", "parent_id=urn:uuid:" + unknownID, "version=nope", "version=99999999999999999999",
 		"created_at=nope", "created_at[ge]=2026-13-45", "name=%00",
@@ -97,13 +97,13 @@ func TestUnits_InvalidInputIs400(t *testing.T) {
 }
 
 func TestUnits_LongestNameFitsItsIndex(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	longest := strings.Repeat("\U0001F3E2", 200)
 	createUnit(t, c, "urn:uuid:"+createUnit(t, c, nil, longest), longest)
 }
 
 func TestUnits_ListPagesWithTheExactTotal(t *testing.T) {
-	c := integration.Start(t, integration.Options{}).Client()
+	c := startWithOperator(t, integration.Database(t)).Client()
 	list := func(query string) web.Page[unit] {
 		t.Helper()
 		return webtest.Decode[web.Page[unit]](t, c.Get(t, "/api/units?"+query, asCaller), http.StatusOK)
@@ -127,8 +127,8 @@ func TestUnits_ListPagesWithTheExactTotal(t *testing.T) {
 				slices.Reverse(wanted)
 			}
 			base := "parent_id=" + root + "&sort=" + order
-			byNumber := pagesByNumber[unit](t, c, "/api/units?"+base, 3, 7)
-			byCursor := pagesByCursor[unit](t, c, "/api/units?"+base, 3, 7)
+			byNumber := pagesByNumber[unit](t, c, asCaller, "/api/units?"+base, 7)
+			byCursor := pagesByCursor[unit](t, c, asCaller, "/api/units?"+base, 7)
 			if !slices.Equal(names(byNumber), wanted) || !slices.Equal(names(byCursor), wanted) {
 				t.Errorf("by number %v, by cursor %v, want %v", names(byNumber), names(byCursor), wanted)
 			}
@@ -150,7 +150,7 @@ func names(units []unit) []string {
 }
 
 func TestUnits_CallerIsRequiredAndLogged(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := startWithOperator(t, integration.Database(t))
 	c := s.Client()
 	for name, headers := range map[string][]webtest.Header{
 		"missing":   nil,

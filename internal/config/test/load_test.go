@@ -20,6 +20,7 @@ func inDir(t *testing.T, files map[string]string) {
 	}
 	t.Chdir(dir)
 	t.Setenv("APP_ENV", "")
+	t.Setenv("APP_ADMIN_SEED", "")
 	t.Setenv("APP_SHUTDOWN_TIMEOUT", "")
 	t.Setenv("APP_SERVER_HOST", "")
 	t.Setenv("APP_SERVER_PORT", "")
@@ -105,8 +106,8 @@ func TestLoad_RefusesOverlayHost(t *testing.T) {
 	wantHostRefused(t, err, "0.0.0.0")
 }
 
-func TestLoad_CommittedFilesServeLoopback(t *testing.T) {
-	for _, env := range []string{"", "local"} {
+func TestLoad_CommittedFilesServeLoopbackAndSeedOnlyLocally(t *testing.T) {
+	for env, seed := range map[string]string{"": "", "local": "demo"} {
 		t.Run("APP_ENV="+env, func(t *testing.T) {
 			files := map[string]string{}
 			for _, name := range []string{"config.json", "config.local.json"} {
@@ -125,6 +126,9 @@ func TestLoad_CommittedFilesServeLoopback(t *testing.T) {
 			}
 			if got := cfg.Server.Addr(); got != "127.0.0.1:8085" {
 				t.Errorf("Server.Addr() = %s, want 127.0.0.1:8085", got)
+			}
+			if got := *cfg.Admin.Seed; got != seed {
+				t.Errorf("Admin.Seed = %q, want %q", got, seed)
 			}
 		})
 	}

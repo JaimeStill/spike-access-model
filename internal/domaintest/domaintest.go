@@ -15,10 +15,14 @@ import (
 	"github.com/standards-lab/sqlate/query"
 	"github.com/standards-lab/sqlate/sqltest"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
+	// Caller is the ID of the caller [Send] names.
+	Caller = "00000000-0000-7000-8000-0000000000aa"
 	// EngineText is the engine's own message in a [Violation].
 	EngineText = "engine text"
 	// Constraint is the constraint a [Violation] names.
@@ -27,20 +31,25 @@ const (
 
 // Serve returns the handler of the group routes builds over a database that
 // answers with responses in order, and the driver's Recorder. The group's
-// list takes cursors and pages of 20 by default and 100 at most.
+// list takes cursors and pages of 20 by default and 100 at most, and each
+// request needs a caller, as under the service's /api.
 func Serve(t testing.TB, routes func(*data.Database, web.Limits, *slog.Logger) *web.Group, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	pool, rec := sqltest.Open(t, responses...)
-	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns()))
+	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns(), access.Patterns()))
 	limits := web.Limits{DefaultSize: 20, MaxSize: 100, Cursor: true}
+	logger := slog.New(slog.DiscardHandler)
 	r := web.NewRouter()
-	r.Mount(web.NewModule(routes(db, limits, slog.New(slog.DiscardHandler))))
+	r.Use(caller.Require(logger))
+	r.Mount(web.NewModule(routes(db, limits, logger)))
 	return r, rec
 }
 
-// Send serves one request with h and returns its recorded response.
+// Send serves one request with h, from [Caller] unless headers name another,
+// and returns its recorded response.
 func Send(h http.Handler, method, path, body string, headers ...webtest.Header) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set(caller.Header, Caller)
 	for _, header := range headers {
 		r.Header.Set(header.Name, header.Value)
 	}
@@ -61,6 +70,16 @@ func Decode[T any](t testing.TB, rec *httptest.ResponseRecorder, status int) T {
 		t.Fatalf("decode %s: %v", rec.Body, err)
 	}
 	return v
+}
+
+// ParentRefused returns the response of a resource whose parent does not
+// exist or can't contain it, with [EngineText] as the engine's message.
+func ParentRefused() sqltest.Response {
+	return sqltest.Response{Err: &sqlate.ConstraintError{
+		Constraint: "access_fk_resource_parent",
+		Class:      sqlate.ErrForeignKeyViolation,
+		Err:        errors.New(EngineText),
+	}}
 }
 
 // Violation returns the response of a statement that breached a constraint

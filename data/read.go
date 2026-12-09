@@ -17,16 +17,17 @@ import (
 // an unknown field, a value the field's type cannot read, a like filter on
 // a field that is not text, or a cursor another read issued, is the
 // request's error: a *web.QueryError or one that unwraps to
-// query.ErrDirectives.
-func Read[T any](ctx context.Context, s sqlate.Session, p query.Projection[T], q web.Query) (query.Collection[T], error) {
+// query.ErrDirectives. args binds the parameters of the projection's base,
+// which no part of the query can reach.
+func Read[T any](ctx context.Context, s sqlate.Session, p query.Projection[T], q web.Query, args query.Args) (query.Collection[T], error) {
 	d, err := directives(p.Statement().Fields(), q)
 	if err != nil {
 		return query.Collection[T]{}, err
 	}
 	if q.Cursor != "" {
-		return p.Continue(ctx, s, d, query.Cursor(q.Cursor), q.Size)
+		return p.Continue(ctx, s, d, query.Cursor(q.Cursor), q.Size, args)
 	}
-	return p.List(ctx, s, d, query.Page{Number: q.Page, Size: q.Size})
+	return p.List(ctx, s, d, query.Page{Number: q.Page, Size: q.Size}, args)
 }
 
 // Paging reports a collection read's outcome in the envelope's terms: the

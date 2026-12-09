@@ -45,3 +45,9 @@ type Identity struct {
 	ID      string `json:"id"`
 	Version int64  `json:"version"`
 }
+
+type seededUnit struct {
+	ID       uuid.UUID  `json:"id"`
+	ParentID *uuid.UUID `json:"parent_id"`
+	Name     string     `json:"name"`
+}

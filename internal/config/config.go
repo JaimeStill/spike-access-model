@@ -18,10 +18,11 @@ const (
 )
 
 // Config is the service's root configuration: the library capability blocks
-// plus the service-owned read policy. It embeds the lifecycle Coordinator's
-// configuration by value and untagged, so its shutdown_timeout is a
-// top-level key and ShutdownTimeout a promoted field; Config.Config is that
-// lifecycle block, the one the composition root hands the Coordinator.
+// plus the service-owned read policy and startup seed. It embeds the
+// lifecycle Coordinator's configuration by value and untagged, so its
+// shutdown_timeout is a top-level key and ShutdownTimeout a promoted field;
+// Config.Config is that lifecycle block, the one the composition root hands
+// the Coordinator.
 type Config struct {
 	lifecycle.Config
 
@@ -29,6 +30,7 @@ type Config struct {
 	Server   web.Config      `json:"server"`
 	Database database.Config `json:"database"`
 	Reads    ReadsConfig     `json:"reads"`
+	Admin    AdminConfig     `json:"admin"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -42,6 +44,7 @@ func (c *Config) Merge(src *Config) {
 	c.Server.Merge(&src.Server)
 	c.Database.Merge(&src.Database)
 	c.Reads.Merge(&src.Reads)
+	c.Admin.Merge(&src.Admin)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
@@ -70,6 +73,9 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.Reads.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("reads: %w", err)
+	}
+	if err := c.Admin.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("admin: %w", err)
 	}
 	return nil
 }

@@ -1,7 +1,8 @@
 // Package config declares the service's layered configuration.
 //
 //   - [Config] is the root: the library capability blocks (log, server,
-//     database), the service-owned read policy, and the shutdown timeout.
+//     database), the service-owned read policy and startup seed, and the
+//     shutdown timeout.
 //     The timeout comes from go-core's lifecycle.Config, embedded by value
 //     and untagged, so shutdown_timeout is a top-level key, and
 //     Config.Config is the block the composition root hands the lifecycle
@@ -12,6 +13,9 @@
 //     Finalize; its Limits method hands the policy to a handler as
 //     web.Limits. [ReadsEnv] records the environment-variable names its
 //     Finalize read.
+//   - [AdminConfig] is the service-owned block that names the startup seed,
+//     with its own Merge and Finalize. [AdminEnv] records the
+//     environment-variable name its Finalize read.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 package config

@@ -8,4 +8,6 @@
 //     authentication scheme a 401 names.
 //   - [Require]: the middleware that refuses a request without one caller
 //     and logs the caller of every other.
+//   - [Subject]: the caller, as every domain operation takes it.
+//   - [From]: the caller of a request Require passed, for its handler.
 package caller

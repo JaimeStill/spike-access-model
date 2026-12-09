@@ -1,5 +1,8 @@
 {
   "log": {
     "level": "debug"
+  },
+  "admin": {
+    "seed": "demo"
   }
 }

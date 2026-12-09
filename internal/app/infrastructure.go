@@ -13,6 +13,7 @@ import (
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/spike-access-model/data"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 func defineInfrastructure(g *graph.Graph, n *Nodes) {
@@ -20,6 +21,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Logger = g.Define("logger", n.newLogger)
 	n.Database = g.Define("database", n.newDatabase)
 	n.SQL = g.Define("sql", n.newSQL)
+	n.Access = g.Define("access", n.newAccess)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -36,5 +38,12 @@ func (n *Nodes) newDatabase(s *graph.Scope) (*database.DB, error) {
 
 func (n *Nodes) newSQL(s *graph.Scope) (*data.Database, error) {
 	session := sqlate.Wrap(s.Use(n.Database).Conn(), pgdialect.Dialect{})
-	return data.New(session, query.MustCatalog(query.Patterns())), nil
+	return data.New(session, query.MustCatalog(query.Patterns(), access.Patterns())), nil
+}
+
+func (n *Nodes) newAccess(s *graph.Scope) (*access.Store, error) {
+	db := s.Use(n.SQL)
+	store := access.New(db.Dialect())
+	db.Register("access", store)
+	return store, nil
 }

@@ -1,0 +1,88 @@
+package access
+
+import (
+	"context"
+	"embed"
+	"uuid"
+
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/query"
+)
+
+//go:embed statements/*.sql
+var statementFiles embed.FS
+
+// Store adds subjects, resources, and grants. It checks no authority: the
+// caller decides who may add what. It holds no session; each method runs in
+// the transaction it is given, so its rows commit or roll back with the
+// caller's own. A refusal aborts that transaction.
+type Store struct {
+	stmts        *query.Statements
+	addSubject   query.Statement
+	addResource  query.Statement
+	addAncestors query.Statement
+	addGrant     query.Statement
+}
+
+// New compiles the package's statements for dialect. It performs no I/O.
+func New(dialect sqlate.Dialect) *Store {
+	stmts := query.MustCatalog().MustCompile(statementFiles, "statements", dialect)
+	return &Store{
+		stmts:        stmts,
+		addSubject:   stmts.Statement("add_subject"),
+		addResource:  stmts.Statement("add_resource"),
+		addAncestors: stmts.Statement("add_ancestors"),
+		addGrant:     stmts.Statement("add_grant"),
+	}
+}
+
+// Verify prepares every statement against the schema sess reaches and joins
+// the failures, each naming its statement.
+func (s *Store) Verify(ctx context.Context, sess sqlate.Session) error {
+	return s.stmts.Verify(ctx, sess)
+}
+
+// AddSubject adds a subject. An ID already in use is [ErrSubjectExists],
+// and a kind other than [Human] or [Machine] is sqlate.ErrCheckViolation.
+func (s *Store) AddSubject(ctx context.Context, tx *sqlate.Tx, subject Subject) error {
+	_, err := s.addSubject.Exec(ctx, tx, query.Args{"id": subject.ID.String(), "kind": string(subject.Kind)})
+	return classify(err)
+}
+
+// AddResource adds a resource, and its ancestors when it is a container. An
+// ID already in use is [ErrResourceExists], and a parent that can't contain
+// it is [ErrParentRefused].
+func (s *Store) AddResource(ctx context.Context, tx *sqlate.Tx, resource Resource) error {
+	args := query.Args{
+		"id":        resource.ID.String(),
+		"parent_id": nullable(resource.ParentID),
+		"container": resource.Container,
+	}
+	if _, err := s.addResource.Exec(ctx, tx, args); err != nil {
+		return classify(err)
+	}
+	if !resource.Container {
+		return nil
+	}
+	_, err := s.addAncestors.Exec(ctx, tx, args)
+	return classify(err)
+}
+
+// AddGrant adds a grant; one that already exists is left as it is, with no
+// error. A subject, role, or resource that does not exist is
+// [ErrSubjectMissing], [ErrRoleMissing], or [ErrResourceMissing].
+func (s *Store) AddGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error {
+	_, err := s.addGrant.Exec(ctx, tx, query.Args{
+		"subject_id":  grant.SubjectID.String(),
+		"role":        grant.Role,
+		"resource_id": nullable(grant.ResourceID),
+	})
+	return classify(err)
+}
+
+func nullable(id *uuid.UUID) any {
+	if id == nil {
+		return nil
+	}
+	return id.String()
+}

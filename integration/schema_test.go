@@ -10,15 +10,17 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
+	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/integration"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 	db := integration.Database(t)
-	s := integration.Start(t, integration.Options{Database: db})
+	s := startWithOperator(t, db)
 
 	ready := webtest.Decode[readiness](t, s.Client().Get(t, web.ReadyPath), http.StatusOK)
 	want := []check{{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "schema", Ready: true}}
@@ -27,12 +29,68 @@ func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 	}
 	_ = s.Client().Get(t, "/admin/database", asCaller).Problem(t, http.StatusNotFound)
 
-	var applied int
-	if err := db.Pool.QueryRow("SELECT count(*) FROM schema_version WHERE NOT dirty").Scan(&applied); err != nil {
-		t.Fatalf("read the history: %v", err)
+	wantEveryMigration(t, db)
+}
+
+func wantEveryMigration(t *testing.T, db *pgtest.Database) {
+	t.Helper()
+	for table, want := range map[string]int{
+		access.Table:         len(access.Migrations().Migrations),
+		migrate.DefaultTable: len(data.Migrations().Migrations),
+	} {
+		var applied int
+		if err := db.Pool.QueryRow("SELECT count(*) FROM " + table + " WHERE NOT dirty").Scan(&applied); err != nil {
+			t.Fatalf("read the history: %v", err)
+		}
+		if applied != want {
+			t.Errorf("%s: applied migrations = %d, want every one of %d", table, applied, want)
+		}
 	}
-	if applied != len(data.Migrations().Migrations) {
-		t.Errorf("applied migrations = %d, want every one", applied)
+}
+
+func beforeResources(t *testing.T) *pgtest.Database {
+	t.Helper()
+	const unitAndDocument = 2
+	before := data.Migrations()
+	before.Migrations = before.Migrations[:unitAndDocument]
+	return pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, before)
+}
+
+func TestSchema_EmptyDatabaseFromBeforeResourcesUpgrades(t *testing.T) {
+	db := beforeResources(t)
+	c := startWithOperator(t, db).Client()
+	wantEveryMigration(t, db)
+	createDocument(t, c, createUnit(t, c, nil, "Acme"), "Plan")
+}
+
+func TestSchema_RowsFromBeforeResourcesStopEveryStart(t *testing.T) {
+	const addUnit = "INSERT INTO unit (name) VALUES ('Acme')"
+	for name, rows := range map[string][]string{
+		"a unit":                {addUnit},
+		"a unit and a document": {addUnit, "INSERT INTO document (unit_id, title) SELECT id, 'Plan' FROM unit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := beforeResources(t)
+			for _, row := range rows {
+				if _, err := db.Pool.Exec(row); err != nil {
+					t.Fatalf("%s: %v", row, err)
+				}
+			}
+			for range 2 {
+				r := integration.Run(t, integration.Options{Database: db})
+				if r.Code != 1 {
+					t.Errorf("exit = %d, want 1", r.Code)
+				}
+				for _, want := range []string{"service failed", "startup: schema: ", "mise run db:reset"} {
+					if !strings.Contains(r.Stdout, want) {
+						t.Errorf("stdout = %q, want it to name %q", r.Stdout, want)
+					}
+				}
+				if strings.Contains(r.Stdout, "server ready") {
+					t.Errorf("stdout = %q, want no ready record", r.Stdout)
+				}
+			}
+		})
 	}
 }
 
@@ -44,7 +102,7 @@ func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
 		"a document column of other type": {"ALTER TABLE document ALTER COLUMN version TYPE text", "document", "document_view"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, data.Migrations())
+			db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, access.Migrations(), data.Migrations())
 			if _, err := db.Pool.Exec(tc.drift); err != nil {
 				t.Fatalf("drift the schema: %v", err)
 			}
@@ -61,21 +119,5 @@ func TestSchema_DriftedTableStopsTheStart(t *testing.T) {
 				t.Errorf("stdout = %q, want no ready record", r.Stdout)
 			}
 		})
-	}
-}
-
-func TestSchema_TablesTakeAnIDSuppliedAtInsert(t *testing.T) {
-	db := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, data.Migrations())
-	for _, insert := range []string{
-		"INSERT INTO unit (id, name) VALUES ($1, 'Acme') RETURNING id",
-		"INSERT INTO document (id, unit_id, title) VALUES ($1, $1, 'Plan') RETURNING id",
-	} {
-		var id string
-		if err := db.Pool.QueryRow(insert, unknownID).Scan(&id); err != nil {
-			t.Fatalf("%s: %v", insert, err)
-		}
-		if id != unknownID {
-			t.Errorf("%s = %s, want the supplied %s", insert, id, unknownID)
-		}
 	}
 }

@@ -1,6 +1,11 @@
 --| tier: native
 --| native: postgres — RETURNING. Ports: OUTPUT INSERTED (SQL Server), RETURNING INTO (Oracle), LAST_INSERT_ID + a read (MySQL).
--- Creates a document and returns its identity. The engine mints the ID.
-INSERT INTO document (unit_id, title)
-VALUES ({{unit_id:uuid}}, {{title}})
+--| transaction: required
+-- Creates a document under the ID and parent of its resource, which the
+-- same transaction has already added, and returns its identity, or no row
+-- when the caller may not create a document there.
+INSERT INTO document (id, unit_id, title)
+SELECT r.id, r.parent_id, {{title}}
+FROM access_resource r
+WHERE r.id = {{id:uuid}} AND r.id IN ({{> access.scope}})
 RETURNING id, version

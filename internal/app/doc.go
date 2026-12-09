@@ -30,26 +30,29 @@
 //
 // # The layers
 //
-// The infrastructure layer holds the lifecycle config, the logger, the
-// database, which is the PostgreSQL pool, and the sql node, the data
-// package's session and pattern catalog over that pool. infrastructure.go is
-// the service's only file that imports a PostgreSQL provider. The database is
+// The infrastructure layer holds the lifecycle config, the logger, and three
+// nodes for the database. The database node is the PostgreSQL pool. The sql
+// node is the data package's session over that pool and the pattern catalog,
+// sdk/access's patterns included. The access node is sdk/access's store,
+// through which the domains add their resources. infrastructure.go is the
+// service's only file that imports a PostgreSQL provider. The database is
 // schema-bound: a move to another engine changes that file, the migrations,
 // and each statement whose header declares it native.
 //
 // The domain layer has one node for each package under domain/. The /api
 // group needs one caller on every request, through the caller package's
-// middleware, which also wraps the group's 404 and 405 answers: a request no
-// route matches reaches no group middleware. The probes sit outside the group
-// and need no caller.
+// middleware, which hands the caller to the handlers and also wraps the
+// group's 404 and 405 answers: a request no route matches reaches no group
+// middleware. The probes sit outside the group and need no caller.
 //
 // The administrative layer holds the schema, go-database's admin service
-// over the pool. Its Start applies the pending migrations, then prepares
-// every statement a domain registered on the sql node against the live
-// schema, and it is ready only once both pass, so a statement that does not
-// match the schema stops the start. The admin service checks statements
-// through a Seeder alone, so the layer gives it one that declares no state.
-// The service mounts no /admin route.
+// over the pool. Its Start applies the pending migrations, sdk/access's set
+// beneath the service's own, then prepares every statement registered on
+// the sql node, the domains', sdk/access's, and the seeder's, against the
+// live schema, so a statement that does not match the schema stops the
+// start. Last, it applies the state the configuration names, if any, through
+// the data package's seeder, which the layer builds from the domains' seeds.
+// It is ready only once all pass. The service mounts no /admin route.
 //
 // The middleware stack runs RequestID ahead of RequestLogger, so a request's
 // record carries its ID, and Recoverer inside both, so a handler's panic is
