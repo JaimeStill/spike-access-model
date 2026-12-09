@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/sqltest"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/internal/domaintest"
@@ -28,6 +30,8 @@ const (
 	unitID     = "00000000-0000-7000-8000-00000000000a"
 	nilID      = "00000000-0000-0000-0000-000000000000"
 )
+
+const readCapability = "spike.document.read"
 
 var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
@@ -222,8 +226,8 @@ func TestFind_AnswersTheDocument(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("document = %v, want %v", got, want)
 	}
-	if args := db.Calls()[0].Args; !slices.Equal(args, []any{documentID}) {
-		t.Errorf("args = %v, want the ID", args)
+	if args := db.Calls()[0].Args; !slices.Equal(args, []any{domaintest.Caller, readCapability, documentID}) {
+		t.Errorf("args = %v, want the caller, its capability, and the ID", args)
 	}
 }
 
@@ -242,7 +246,7 @@ func TestList_PagesAUnitByNumberThenByCursor(t *testing.T) {
 		t.Errorf("continued page = %+v", second)
 	}
 	for _, call := range db.Calls() {
-		if !strings.Contains(call.SQL, "q.unit_id = CAST($1 AS uuid)") || call.Args[0] != any(unitID) {
+		if !strings.Contains(call.SQL, "q.unit_id = CAST($3 AS uuid)") || call.Args[2] != any(unitID) {
 			t.Errorf("call = %q %v, want the unit's documents alone", call.SQL, call.Args)
 		}
 	}
@@ -258,5 +262,29 @@ func TestList_AnEmptyCollectionCountsZero(t *testing.T) {
 	rec := domaintest.Send(h, "GET", "/documents", "")
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"items":[],"page":1,"size":20,"total":0,"more":false}` {
 		t.Errorf("page = %s", got)
+	}
+}
+
+func TestReads_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
+	const other = "00000000-0000-7000-8000-0000000000bb"
+	firstReadsOnePastThePage := sqltest.WithTotal(documents("a", "b"), 2)
+	h, db := routes(t, firstReadsOnePastThePage, sqltest.WithTotal(documents("b"), 2), documents("a"))
+	send := func(id, path string) *httptest.ResponseRecorder {
+		return domaintest.Send(h, "GET", path, "", webtest.Header{Name: caller.Header, Value: id})
+	}
+
+	first := domaintest.Decode[web.Page[document.Document]](t, send(domaintest.Caller, "/documents?size=1"), http.StatusOK)
+	domaintest.Decode[web.Page[document.Document]](t, send(other, "/documents?size=1&cursor="+url.QueryEscape(first.Next)), http.StatusOK)
+	domaintest.Decode[document.Document](t, send(other, "/documents/"+documentID), http.StatusOK)
+	for i, want := range []string{domaintest.Caller, other, other} {
+		if args := db.Calls()[i].Args; !slices.Equal(args[:2], []any{want, readCapability}) {
+			t.Errorf("read %d: args = %v, want %s and %s first", i, args, want, readCapability)
+		}
+	}
+
+	for _, field := range []string{"access_subject", "access_capability"} {
+		if rec := send(other, "/documents?"+field+"="+domaintest.Caller); rec.Code != http.StatusBadRequest {
+			t.Errorf("a filter on %s = %d, want 400", field, rec.Code)
+		}
 	}
 }

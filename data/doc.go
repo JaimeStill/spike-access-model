@@ -13,6 +13,8 @@
 //   - [Seeder], built by [NewSeeder]: applies a named state, a file under
 //     seeds/, from each domain's [Seed]. [SeedTx] is the transaction it
 //     runs in, and [SeedRows] decodes a state's rows.
+//   - [Scope]: the arguments that limit a statement to what a caller's
+//     grants reach.
 //   - [Read] and [Paging]: a projection's collection read as a request
 //     addressed it, and its outcome in the page envelope's terms.
 //   - [Status]: the problem matcher over the libraries' errors.

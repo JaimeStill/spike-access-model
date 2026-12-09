@@ -12,9 +12,12 @@ import (
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
+
+const readCapability = "spike.unit.read"
 
 //go:embed statements/*.sql
 var files embed.FS
@@ -46,13 +49,13 @@ func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
 	return query.Verify(ctx, sess, s.stmts, s.view)
 }
 
-func (s *store) list(ctx context.Context, q web.Query) ([]Unit, web.Paging, error) {
-	c, err := data.Read(ctx, s.db, s.view, q)
+func (s *store) list(ctx context.Context, subject caller.Subject, q web.Query) ([]Unit, web.Paging, error) {
+	c, err := data.Read(ctx, s.db, s.view, q, data.Scope(subject, readCapability))
 	return c.Items, data.Paging(c), err
 }
 
-func (s *store) find(ctx context.Context, id string) (Unit, error) {
-	return s.view.One(ctx, s.db, "id", id)
+func (s *store) find(ctx context.Context, subject caller.Subject, id string) (Unit, error) {
+	return s.view.One(ctx, s.db, "id", id, data.Scope(subject, readCapability))
 }
 
 func (s *store) create(ctx context.Context, c CreateUnit) (Identity, error) {

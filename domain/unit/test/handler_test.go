@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,9 +14,11 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/sqltest"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
 	"github.com/JaimeStill/spike-access-model/internal/domaintest"
@@ -26,6 +29,8 @@ const (
 	unitID   = "00000000-0000-7000-8000-000000000001"
 	parentID = "00000000-0000-7000-8000-000000000002"
 )
+
+const readCapability = "spike.unit.read"
 
 var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
@@ -183,8 +188,8 @@ func TestFind_AnswersTheUnit(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("unit = %v, want %v", got, want)
 	}
-	if args := db.Calls()[0].Args; !slices.Equal(args, []any{unitID}) {
-		t.Errorf("args = %v, want the ID", args)
+	if args := db.Calls()[0].Args; !slices.Equal(args, []any{domaintest.Caller, readCapability, unitID}) {
+		t.Errorf("args = %v, want the caller, its capability, and the ID", args)
 	}
 }
 
@@ -225,19 +230,43 @@ func TestList_FiltersBindTheRequestsValues(t *testing.T) {
 		query, predicate string
 		args             []any
 	}{
-		"equality":    {"name=a", "q.name = CAST($1 AS text)", []any{"a"}},
-		"membership":  {"name=a&name=b", "q.name IN (CAST($1 AS text), CAST($2 AS text))", []any{"a", "b"}},
-		"an operator": {"name%5Blike%5D=a%25", "q.name LIKE CAST($1 AS text)", []any{"a%"}},
+		"equality":    {"name=a", "q.name = CAST($3 AS text)", []any{"a"}},
+		"membership":  {"name=a&name=b", "q.name IN (CAST($3 AS text), CAST($4 AS text))", []any{"a", "b"}},
+		"an operator": {"name%5Blike%5D=a%25", "q.name LIKE CAST($3 AS text)", []any{"a%"}},
 		"the roots":   {"parent_id%5Bnull%5D=true", "q.parent_id IS NULL", nil},
-		"a parent":    {"parent_id=" + parentID, "q.parent_id = CAST($1 AS uuid)", []any{parentID}},
+		"a parent":    {"parent_id=" + parentID, "q.parent_id = CAST($3 AS uuid)", []any{parentID}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t, sqltest.WithTotal(units("a"), 1))
 			domaintest.Decode[web.Page[unit.Unit]](t, domaintest.Send(h, "GET", "/units?"+tc.query, ""), http.StatusOK)
 			call := db.Calls()[0]
-			if !strings.Contains(call.SQL, tc.predicate) || !slices.Equal(call.Args[:len(tc.args)], tc.args) {
+			if !strings.Contains(call.SQL, tc.predicate) || !slices.Equal(call.Args[2:2+len(tc.args)], tc.args) {
 				t.Errorf("call = %q %v, want %q bound to %v", call.SQL, call.Args, tc.predicate, tc.args)
 			}
 		})
+	}
+}
+
+func TestReads_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
+	const other = "00000000-0000-7000-8000-0000000000bb"
+	firstReadsOnePastThePage := sqltest.WithTotal(units("a", "b"), 2)
+	h, db := routes(t, firstReadsOnePastThePage, sqltest.WithTotal(units("b"), 2), units("a"))
+	send := func(id, path string) *httptest.ResponseRecorder {
+		return domaintest.Send(h, "GET", path, "", webtest.Header{Name: caller.Header, Value: id})
+	}
+
+	first := domaintest.Decode[web.Page[unit.Unit]](t, send(domaintest.Caller, "/units?size=1"), http.StatusOK)
+	domaintest.Decode[web.Page[unit.Unit]](t, send(other, "/units?size=1&cursor="+url.QueryEscape(first.Next)), http.StatusOK)
+	domaintest.Decode[unit.Unit](t, send(other, "/units/"+unitID), http.StatusOK)
+	for i, want := range []string{domaintest.Caller, other, other} {
+		if args := db.Calls()[i].Args; !slices.Equal(args[:2], []any{want, readCapability}) {
+			t.Errorf("read %d: args = %v, want %s and %s first", i, args, want, readCapability)
+		}
+	}
+
+	for _, field := range []string{"access_subject", "access_capability"} {
+		if rec := send(other, "/units?"+field+"="+domaintest.Caller); rec.Code != http.StatusBadRequest {
+			t.Errorf("a filter on %s = %d, want 400", field, rec.Code)
+		}
 	}
 }

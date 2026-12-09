@@ -5,6 +5,7 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
@@ -23,23 +24,25 @@ func New(db *data.Database, resources *access.Store) *Service {
 	return &Service{store: newStore(db, resources)}
 }
 
-// List returns one page of units and the read's paging, honoring the
-// query's page or cursor, sort, and filters. A refused query is the
-// request's error, as [data.Read] states.
-func (s *Service) List(ctx context.Context, q web.Query) ([]Unit, web.Paging, error) {
-	return s.store.list(ctx, q)
+// List returns one page of the units subject may read and the read's paging,
+// honoring the query's page or cursor, sort, and filters. A refused query is
+// the request's error, as [data.Read] states.
+func (s *Service) List(ctx context.Context, subject caller.Subject, q web.Query) ([]Unit, web.Paging, error) {
+	return s.store.list(ctx, subject, q)
 }
 
-// Find returns the unit with the given ID, or sql.ErrNoRows.
-func (s *Service) Find(ctx context.Context, id string) (Unit, error) {
-	return s.store.find(ctx, id)
+// Find returns the unit with the given ID, or sql.ErrNoRows when there is
+// none or subject may not read it.
+func (s *Service) Find(ctx context.Context, subject caller.Subject, id string) (Unit, error) {
+	return s.store.find(ctx, subject, id)
 }
 
 // Create creates a unit and its resource, a container, in one transaction
 // and returns the unit's identity; the two share an ID and a parent. An invalid input is
 // [ErrValidation], a name a sibling has is [ErrNameTaken], and a parent
-// that does not exist is [ErrParentMissing].
-func (s *Service) Create(ctx context.Context, c CreateUnit) (Identity, error) {
+// that does not exist is [ErrParentMissing]. It does not authorize the
+// caller.
+func (s *Service) Create(ctx context.Context, _ caller.Subject, c CreateUnit) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err
 	}

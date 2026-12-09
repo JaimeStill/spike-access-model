@@ -22,15 +22,25 @@ func startWithOperator(t *testing.T, db *pgtest.Database) *integration.Service {
 
 func addOperator(t *testing.T, db *pgtest.Database, id uuid.UUID) {
 	t.Helper()
+	addSubject(t, db, access.Subject{ID: id, Kind: access.Human}, access.Grant{SubjectID: id, Role: "operator"})
+}
+
+func addSubject(t *testing.T, db *pgtest.Database, subject access.Subject, grants ...access.Grant) {
+	t.Helper()
 	sess := db.Session()
 	store := access.New(sess.Dialect())
 	_, err := sess.Transact(t.Context(), func(tx *sqlate.Tx) (struct{}, error) {
-		if err := store.AddSubject(t.Context(), tx, access.Subject{ID: id, Kind: access.Human}); err != nil {
+		if err := store.AddSubject(t.Context(), tx, subject); err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, store.AddGrant(t.Context(), tx, access.Grant{SubjectID: id, Role: "operator"})
+		for _, grant := range grants {
+			if err := store.AddGrant(t.Context(), tx, grant); err != nil {
+				return struct{}{}, err
+			}
+		}
+		return struct{}{}, nil
 	}, nil)
 	if err != nil {
-		t.Fatalf("add the operator %s: %v", id, err)
+		t.Fatalf("add the subject %s with %+v: %v", subject.ID, grants, err)
 	}
 }

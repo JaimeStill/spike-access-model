@@ -4,6 +4,7 @@ engine = "github.com/standards-lab/sqlate/postgres"
 
 [sources]
 sql = "github.com/standards-lab/sqlate"
+access = "sdk/access/patterns"
 
 [statements]
 dirs = ["data/statements", "domain/*/statements", "sdk/access/statements"]

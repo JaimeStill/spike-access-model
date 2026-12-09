@@ -118,8 +118,8 @@ func TestDocuments_ListPagesWithTheExactTotal(t *testing.T) {
 		for _, order := range []string{"title", "created_at", "version"} {
 			t.Run(name+" by "+order, func(t *testing.T) {
 				list := "/api/documents?" + tc.filter + "&sort=" + order
-				byNumber := documentIDs(pagesByNumber[document](t, c, list, 3, len(tc.want)))
-				byCursor := documentIDs(pagesByCursor[document](t, c, list, 3, len(tc.want)))
+				byNumber := documentIDs(pagesByNumber[document](t, c, asCaller, list, len(tc.want)))
+				byCursor := documentIDs(pagesByCursor[document](t, c, asCaller, list, len(tc.want)))
 				if !slices.Equal(byNumber, tc.want) || !slices.Equal(byCursor, tc.want) {
 					t.Errorf("by number %v, by cursor %v, want %v", byNumber, byCursor, tc.want)
 				}

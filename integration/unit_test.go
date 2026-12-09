@@ -127,8 +127,8 @@ func TestUnits_ListPagesWithTheExactTotal(t *testing.T) {
 				slices.Reverse(wanted)
 			}
 			base := "parent_id=" + root + "&sort=" + order
-			byNumber := pagesByNumber[unit](t, c, "/api/units?"+base, 3, 7)
-			byCursor := pagesByCursor[unit](t, c, "/api/units?"+base, 3, 7)
+			byNumber := pagesByNumber[unit](t, c, asCaller, "/api/units?"+base, 7)
+			byCursor := pagesByCursor[unit](t, c, asCaller, "/api/units?"+base, 7)
 			if !slices.Equal(names(byNumber), wanted) || !slices.Equal(names(byCursor), wanted) {
 				t.Errorf("by number %v, by cursor %v, want %v", names(byNumber), names(byCursor), wanted)
 			}

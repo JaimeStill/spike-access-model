@@ -7,6 +7,7 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 )
 
@@ -19,7 +20,8 @@ type handler struct {
 
 // Routes builds the domain's route group, /units: the list, the read by ID,
 // and the create. limits is the list's paging policy, and logger records
-// the cause of every 5xx the group sends.
+// the cause of every 5xx the group sends. The group needs caller.Require in
+// front of it.
 func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, limits: limits}
 	g := web.NewGroup("/units")
@@ -31,11 +33,15 @@ func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
+	subject, err := caller.From(r.Context())
+	if err != nil {
+		return err
+	}
 	q, err := web.ParseQuery(r.URL.Query(), h.limits)
 	if err != nil {
 		return err
 	}
-	items, paging, err := h.service.List(r.Context(), q)
+	items, paging, err := h.service.List(r.Context(), subject, q)
 	if err != nil {
 		return err
 	}
@@ -43,11 +49,15 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handler) find(w http.ResponseWriter, r *http.Request) error {
+	subject, err := caller.From(r.Context())
+	if err != nil {
+		return err
+	}
 	id, err := web.PathUUID(r, "id")
 	if err != nil {
 		return err
 	}
-	u, err := h.service.Find(r.Context(), id)
+	u, err := h.service.Find(r.Context(), subject, id)
 	if err != nil {
 		return err
 	}
@@ -55,11 +65,15 @@ func (h *handler) find(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) error {
+	subject, err := caller.From(r.Context())
+	if err != nil {
+		return err
+	}
 	body, err := web.DecodeJSON[CreateUnit](w, r, maxCommandBody)
 	if err != nil {
 		return err
 	}
-	id, err := h.service.Create(r.Context(), body)
+	id, err := h.service.Create(r.Context(), subject, body)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
 
@@ -15,11 +16,15 @@ import (
 
 const subject = "00000000-0000-7000-8000-0000000000aa"
 
-func serve(t *testing.T, headers ...string) (rec *httptest.ResponseRecorder, reached bool, log map[string]any) {
+func serve(t *testing.T, headers ...string) (rec *httptest.ResponseRecorder, reached *caller.Subject, log map[string]any) {
 	t.Helper()
 	var buf bytes.Buffer
-	h := caller.Require(slog.New(slog.NewJSONHandler(&buf, nil)))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		reached = true
+	h := caller.Require(slog.New(slog.NewJSONHandler(&buf, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s, err := caller.From(r.Context())
+		if err != nil {
+			t.Errorf("From: %v", err)
+		}
+		reached = &s
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	r := httptest.NewRequest("GET", "/api/units", nil)
@@ -63,7 +68,7 @@ func TestRequire_RefusesAnythingButOneUUID(t *testing.T) {
 			if problem.Detail != "the request needs one Dev-Subject header holding one UUID" || problem.Extras["request_id"] != "request-1" {
 				t.Errorf("problem = %+v, want the header named and the request's ID", problem)
 			}
-			if reached {
+			if reached != nil {
 				t.Error("the refused request reached the handler")
 			}
 			if log != nil {
@@ -73,19 +78,28 @@ func TestRequire_RefusesAnythingButOneUUID(t *testing.T) {
 	}
 }
 
-func TestRequire_LogsTheCallerAndServes(t *testing.T) {
+func TestRequire_LogsTheCallerAndPassesItOn(t *testing.T) {
 	for name, header := range map[string]string{
 		"canonical":  subject,
 		"upper case": "00000000-0000-7000-8000-0000000000AA",
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec, reached, log := serve(t, header)
-			if !reached || rec.Code != http.StatusNoContent {
-				t.Fatalf("status = %d, reached = %t; want the handler's 204", rec.Code, reached)
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("status = %d, want the handler's 204", rec.Code)
+			}
+			if want := (caller.Subject{ID: uuid.MustParse(subject)}); *reached != want {
+				t.Errorf("the handler's caller = %v, want %v", *reached, want)
 			}
 			if log["msg"] != "caller" || log["level"] != "INFO" || log["subject"] != subject || log["request_id"] != "request-1" {
 				t.Errorf("log = %v, want the caller in canonical form with the request's ID", log)
 			}
 		})
+	}
+}
+
+func TestFrom_WithoutRequireIsAnError(t *testing.T) {
+	if s, err := caller.From(t.Context()); err == nil {
+		t.Errorf("From = %v, want an error", s)
 	}
 }

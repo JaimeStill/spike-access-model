@@ -5,8 +5,9 @@ document sharing with no relationship store. [context/README.md](context/README.
 and the evidence it needs.
 
 The service stores organization units, which nest, and documents, each in one unit. `warden` is the
-command-line client for its API. Every API request names its caller by UUID. The service logs the
-caller but authorizes nothing: any caller can read and change everything. Authorization is planned.
+command-line client for its API. Every API request names its caller by UUID. Lists, their totals,
+and single reads show only what the caller's grants let it read. Creates and the rename are not
+authorized yet: any caller can make them.
 
 ## Run it
 
@@ -24,11 +25,12 @@ mise run serve
 people, machine, and grants in `data/seeds/demo.json` at every start. It leaves rows that already
 exist as they are.
 
-In a second terminal, also at the root, build `warden` and choose a caller. Any UUID will do:
+In a second terminal, also at the root, build `warden` and choose a caller. This one is Carol, whose
+grant in the `demo` data covers the whole service:
 
 ```sh
 go build -C tools/warden -o ../../bin/warden ./cmd/warden
-export WARDEN_AS=00000000-0000-7000-8000-000000000001
+export WARDEN_AS=5eed0001-0000-4000-8000-000000000003
 ```
 
 Create a unit and two documents in it. A create prints the new ID, which `cut` keeps for the next

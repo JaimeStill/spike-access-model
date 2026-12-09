@@ -5,6 +5,7 @@ import (
 
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
@@ -23,24 +24,25 @@ func New(db *data.Database, resources *access.Store) *Service {
 	return &Service{store: newStore(db, resources)}
 }
 
-// List returns one page of documents and the read's paging, honoring the
-// query's page or cursor, sort, and filters. A filter on unit_id matches
-// the documents in that unit alone, not those in its descendants. A refused
-// query is the request's error, as [data.Read] states.
-func (s *Service) List(ctx context.Context, q web.Query) ([]Document, web.Paging, error) {
-	return s.store.list(ctx, q)
+// List returns one page of the documents subject may read and the read's
+// paging, honoring the query's page or cursor, sort, and filters. A filter on
+// unit_id matches the documents in that unit alone, not those in its
+// descendants. A refused query is the request's error, as [data.Read] states.
+func (s *Service) List(ctx context.Context, subject caller.Subject, q web.Query) ([]Document, web.Paging, error) {
+	return s.store.list(ctx, subject, q)
 }
 
-// Find returns the document with the given ID, or sql.ErrNoRows.
-func (s *Service) Find(ctx context.Context, id string) (Document, error) {
-	return s.store.find(ctx, id)
+// Find returns the document with the given ID, or sql.ErrNoRows when there is
+// none or subject may not read it.
+func (s *Service) Find(ctx context.Context, subject caller.Subject, id string) (Document, error) {
+	return s.store.find(ctx, subject, id)
 }
 
 // Create creates a document and its resource in one transaction and returns
 // the document's identity; the two share an ID, and the unit is the
 // resource's parent. An invalid input is [ErrValidation], and a unit that
-// does not exist is [ErrUnitMissing].
-func (s *Service) Create(ctx context.Context, c CreateDocument) (Identity, error) {
+// does not exist is [ErrUnitMissing]. It does not authorize the caller.
+func (s *Service) Create(ctx context.Context, _ caller.Subject, c CreateDocument) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err
 	}
@@ -51,7 +53,8 @@ func (s *Service) Create(ctx context.Context, c CreateDocument) (Identity, error
 // document is at version, and returns its identity at the next version. An
 // invalid input is [ErrValidation], a document at another version is
 // query.ErrVersionMismatch, and one that does not exist is sql.ErrNoRows.
-func (s *Service) Rename(ctx context.Context, id string, version int64, r RenameDocument) (Identity, error) {
+// It does not authorize the caller.
+func (s *Service) Rename(ctx context.Context, _ caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
 	if err := r.Validate(); err != nil {
 		return Identity{}, err
 	}

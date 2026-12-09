@@ -32,18 +32,17 @@
 //
 // The infrastructure layer holds the lifecycle config, the logger, the
 // database, which is the PostgreSQL pool, the sql node, the data package's
-// session and pattern catalog over that pool, and the access node,
-// sdk/access's store, which the domains add their resources through.
-// infrastructure.go is the service's only file that imports a PostgreSQL
-// provider. The database is
-// schema-bound: a move to another engine changes that file, the migrations,
-// and each statement whose header declares it native.
+// session and pattern catalog over that pool, sdk/access's patterns
+// included, and the access node, sdk/access's store, which the domains add
+// their resources through. infrastructure.go is the service's only file that
+// imports a PostgreSQL provider. The database is schema-bound: a move to
+// another engine changes that file, the migrations, and each statement whose header declares it native.
 //
 // The domain layer has one node for each package under domain/. The /api
 // group needs one caller on every request, through the caller package's
-// middleware, which also wraps the group's 404 and 405 answers: a request no
-// route matches reaches no group middleware. The probes sit outside the group
-// and need no caller.
+// middleware, which hands the caller to the handlers and also wraps the
+// group's 404 and 405 answers: a request no route matches reaches no group
+// middleware. The probes sit outside the group and need no caller.
 //
 // The administrative layer holds the schema, go-database's admin service
 // over the pool. Its Start applies the pending migrations, sdk/access's set
