@@ -96,6 +96,13 @@ var tree = []struct {
 
 var forms = []access.Form{access.Recursive, access.Closure}
 
+func eachForm(t *testing.T, test func(*testing.T, access.Form)) {
+	t.Helper()
+	for _, form := range forms {
+		t.Run(string(form), func(t *testing.T) { test(t, form) })
+	}
+}
+
 func empty(t *testing.T) *world {
 	t.Helper()
 	return emptyIn(t, access.Recursive)
@@ -359,47 +366,51 @@ func TestRemoveMembership_TakesTheGroupsGrantsAway(t *testing.T) {
 }
 
 func TestMemberships_TheSameChangeTwiceIsOne(t *testing.T) {
-	w := empty(t)
-	group, member, stranger := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine)
-	w.join(t, group, member, member)
-	w.join(t, group, member)
-	if n := w.count(t, "access_membership"); n != 1 {
-		t.Fatalf("memberships after adding one three times = %d, want 1", n)
-	}
-	w.leave(t, group, stranger)
-	w.leave(t, uuid.New(), member)
-	if n := w.count(t, "access_membership"); n != 1 {
-		t.Errorf("memberships after removing absent ones = %d, want 1", n)
-	}
-	w.leave(t, group, member)
-	w.leave(t, group, member)
-	if n := w.count(t, "access_membership"); n != 0 {
-		t.Errorf("memberships after removing it twice = %d, want none", n)
-	}
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := emptyIn(t, form)
+		group, member, stranger := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine)
+		w.join(t, group, member, member)
+		w.join(t, group, member)
+		if n := w.count(t, "access_membership"); n != 1 {
+			t.Fatalf("memberships after adding one three times = %d, want 1", n)
+		}
+		w.leave(t, group, stranger)
+		w.leave(t, uuid.New(), member)
+		if n := w.count(t, "access_membership"); n != 1 {
+			t.Errorf("memberships after removing absent ones = %d, want 1", n)
+		}
+		w.leave(t, group, member)
+		w.leave(t, group, member)
+		if n := w.count(t, "access_membership"); n != 0 {
+			t.Errorf("memberships after removing it twice = %d, want none", n)
+		}
+	})
 }
 
 func TestAddMembership_Refusals(t *testing.T) {
-	w := empty(t)
-	group, person, machine, unknown := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine), uuid.New()
-	for name, tc := range map[string]struct {
-		membership access.Membership
-		want       error
-	}{
-		"a person as the group":       {access.Membership{GroupID: person, MemberID: machine}, access.ErrGroupRefused},
-		"a machine as the group":      {access.Membership{GroupID: machine, MemberID: person}, access.ErrGroupRefused},
-		"a group that doesn't exist":  {access.Membership{GroupID: unknown, MemberID: person}, access.ErrGroupRefused},
-		"a member that doesn't exist": {access.Membership{GroupID: group, MemberID: unknown}, access.ErrSubjectMissing},
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddMembership(t.Context(), tx, tc.membership) })
-			if !errors.Is(err, tc.want) {
-				t.Errorf("error = %v, want %v", err, tc.want)
-			}
-		})
-	}
-	if n := w.count(t, "access_membership"); n != 0 {
-		t.Errorf("memberships = %d, want none", n)
-	}
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := emptyIn(t, form)
+		group, person, machine, unknown := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine), uuid.New()
+		for name, tc := range map[string]struct {
+			membership access.Membership
+			want       error
+		}{
+			"a person as the group":       {access.Membership{GroupID: person, MemberID: machine}, access.ErrGroupRefused},
+			"a machine as the group":      {access.Membership{GroupID: machine, MemberID: person}, access.ErrGroupRefused},
+			"a group that doesn't exist":  {access.Membership{GroupID: unknown, MemberID: person}, access.ErrGroupRefused},
+			"a member that doesn't exist": {access.Membership{GroupID: group, MemberID: unknown}, access.ErrSubjectMissing},
+		} {
+			t.Run(name, func(t *testing.T) {
+				err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddMembership(t.Context(), tx, tc.membership) })
+				if !errors.Is(err, tc.want) {
+					t.Errorf("error = %v, want %v", err, tc.want)
+				}
+			})
+		}
+		if n := w.count(t, "access_membership"); n != 0 {
+			t.Errorf("memberships = %d, want none", n)
+		}
+	})
 }
 
 type book struct {
@@ -414,6 +425,19 @@ func (w *world) shelve(t *testing.T, titles ...string) {
 			t.Fatalf("shelve %s: %v", title, err)
 		}
 	}
+}
+
+func (w *world) titles(t *testing.T, subject uuid.UUID) ([]string, int) {
+	t.Helper()
+	page, err := w.stmts.Statement("book_view").Project(query.Scanner[book]()).List(t.Context(), w.sess, query.Directives{Sort: []query.Sort{{Field: "title"}}}, query.Page{Number: 1, Size: 100}, scope(subject, read))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var titles []string
+	for _, b := range page.Items {
+		titles = append(titles, b.Title)
+	}
+	return titles, page.Total
 }
 
 func TestScope_PagesAndTotalsCountAResourceOnce(t *testing.T) {
@@ -446,18 +470,10 @@ func TestScope_PagesAndTotalsCountAResourceReachedThroughAGroupOnce(t *testing.T
 	group := w.subject(t, access.Group, held{"reader", "east"}, held{"curator", "atlas"})
 	subject := w.subject(t, access.Human, held{"reader", "east shelf"}, held{"reader", "atlas"})
 	w.join(t, group, subject)
-	view := w.stmts.Statement("book_view").Project(query.Scanner[book]())
 
-	page, err := view.List(t.Context(), w.sess, query.Directives{Sort: []query.Sort{{Field: "title"}}}, query.Page{Number: 1, Size: 10}, scope(subject, read))
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	var titles []string
-	for _, b := range page.Items {
-		titles = append(titles, b.Title)
-	}
-	if want := []string{"atlas", "bestiary", "codex"}; page.Total != 3 || !slices.Equal(titles, want) {
-		t.Errorf("titles = %q with a total of %d, want %q and 3", titles, page.Total, want)
+	titles, total := w.titles(t, subject)
+	if want := []string{"atlas", "bestiary", "codex"}; total != 3 || !slices.Equal(titles, want) {
+		t.Errorf("titles = %q with a total of %d, want %q and 3", titles, total, want)
 	}
 }
 
@@ -696,28 +712,29 @@ func TestMigrations_RevertAndApplyAgain(t *testing.T) {
 	}
 }
 
+func migrateUp(t *testing.T, db *pgtest.Database, set migrate.Set) {
+	t.Helper()
+	m, err := migrate.New(db.Session(), []migrate.Set{set}, migrate.Options{})
+	if err != nil {
+		t.Fatalf("migrate.New: %v", err)
+	}
+	if err := m.Up(t.Context()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+}
+
 func TestMigrations_AnExistingSchemaUpgradesInPlace(t *testing.T) {
 	db := pgtest.Create(t, dsnEnv, databasePrefix)
-	up := func(set migrate.Set) {
-		t.Helper()
-		m, err := migrate.New(db.Session(), []migrate.Set{set}, migrate.Options{})
-		if err != nil {
-			t.Fatalf("migrate.New: %v", err)
-		}
-		if err := m.Up(t.Context()); err != nil {
-			t.Fatalf("apply: %v", err)
-		}
-	}
 	const beforeGroups = 4
 	before := access.Migrations()
 	before.Migrations = before.Migrations[:beforeGroups]
-	up(before)
+	migrateUp(t, db, before)
 	person := uuid.New()
 	if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'human')", person.String()); err != nil {
 		t.Fatalf("add a subject before groups: %v", err)
 	}
 
-	up(access.Migrations())
+	migrateUp(t, db, access.Migrations())
 	group := uuid.New()
 	sess := db.Session()
 	store := access.New(postgres.Dialect{}, access.Recursive)
@@ -755,20 +772,10 @@ func groupClosure(t *testing.T, db *pgtest.Database) map[[2]uuid.UUID]bool {
 
 func TestMigrations_TheGroupClosureStartsFromTheMembershipsThere(t *testing.T) {
 	db := pgtest.Create(t, dsnEnv, databasePrefix)
-	up := func(set migrate.Set) {
-		t.Helper()
-		m, err := migrate.New(db.Session(), []migrate.Set{set}, migrate.Options{})
-		if err != nil {
-			t.Fatalf("migrate.New: %v", err)
-		}
-		if err := m.Up(t.Context()); err != nil {
-			t.Fatalf("apply: %v", err)
-		}
-	}
 	const beforeClosure = 6
 	before := access.Migrations()
 	before.Migrations = before.Migrations[:beforeClosure]
-	up(before)
+	migrateUp(t, db, before)
 	top, left, right, bottom, alone, person := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{top, left, right, bottom, alone} {
 		if _, err := db.Pool.Exec("INSERT INTO access_subject (id, kind) VALUES ($1, 'group')", id.String()); err != nil {
@@ -784,7 +791,7 @@ func TestMigrations_TheGroupClosureStartsFromTheMembershipsThere(t *testing.T) {
 		}
 	}
 
-	up(access.Migrations())
+	migrateUp(t, db, access.Migrations())
 	want := map[[2]uuid.UUID]bool{}
 	for _, pair := range [][2]uuid.UUID{
 		{top, top}, {left, left}, {right, right}, {bottom, bottom}, {alone, alone},

@@ -20,31 +20,12 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-func eachForm(t *testing.T, test func(*testing.T, access.Form)) {
-	for _, form := range forms {
-		t.Run(string(form), func(t *testing.T) { test(t, form) })
-	}
-}
-
 func (w *world) chain(t *testing.T, member uuid.UUID, groups ...uuid.UUID) {
 	t.Helper()
 	for _, group := range groups {
 		w.join(t, group, member)
 		member = group
 	}
-}
-
-func (w *world) titles(t *testing.T, subject uuid.UUID) ([]string, int) {
-	t.Helper()
-	page, err := w.stmts.Statement("book_view").Project(query.Scanner[book]()).List(t.Context(), w.sess, query.Directives{Sort: []query.Sort{{Field: "title"}}}, query.Page{Number: 1, Size: 100}, scope(subject, read))
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	var titles []string
-	for _, b := range page.Items {
-		titles = append(titles, b.Title)
-	}
-	return titles, page.Total
 }
 
 func TestScope_ReachesThroughGroupsNestedAtAnyDepth(t *testing.T) {
@@ -334,7 +315,7 @@ func (m *model) closure() map[[2]int]bool {
 	return pairs
 }
 
-func (m *model) indexed(ids []uuid.UUID, pairs map[[2]uuid.UUID]bool) map[[2]int]bool {
+func indexed(ids []uuid.UUID, pairs map[[2]uuid.UUID]bool) map[[2]int]bool {
 	out := map[[2]int]bool{}
 	for pair := range pairs {
 		out[[2]int{slices.Index(ids, pair[0]), slices.Index(ids, pair[1])}] = true
@@ -441,7 +422,7 @@ func TestScope_MatchesAModelThroughRandomMembershipChanges(t *testing.T) {
 			if !errors.Is(err, want) {
 				t.Fatalf("step %d, %s %d in %d: error = %v, want %v", step, change, edge[1], edge[0], err, want)
 			}
-			if got, want := m.indexed(ids, groupClosure(t, w.db)), m.closure(); !maps.Equal(got, want) {
+			if got, want := indexed(ids, groupClosure(t, w.db)), m.closure(); !maps.Equal(got, want) {
 				t.Fatalf("step %d, %s %d in %d: group closure = %v, want %v", step, change, edge[1], edge[0], got, want)
 			}
 

@@ -94,7 +94,7 @@ func TestStore_ClassifiesOnlyTheConstraintsItKnows(t *testing.T) {
 			if !errors.Is(err, engine) {
 				t.Errorf("error = %v, want the engine's kept in it", err)
 			}
-			for _, refusal := range []error{access.ErrSubjectMissing, access.ErrRoleMissing, access.ErrResourceMissing} {
+			for _, refusal := range []error{access.ErrSubjectMissing, access.ErrRoleMissing, access.ErrResourceMissing, access.ErrGroupRefused, access.ErrCycleRefused} {
 				if got := errors.Is(err, refusal); got != (refusal == tc.want) {
 					t.Errorf("error = %v; is %q = %t", err, refusal, got)
 				}
