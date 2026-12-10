@@ -53,6 +53,7 @@ type Store struct {
 	manages            query.Rows[bool]
 	subjectView        query.Projection[Subject]
 	memberView         query.Projection[Subject]
+	grantView          query.Projection[Grant]
 }
 
 type grantState struct {
@@ -126,6 +127,7 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		manages:            stmts.Statement("manages").Scan(query.Scalar[bool]),
 		subjectView:        stmts.Statement("subject_view").Project(scanSubject),
 		memberView:         stmts.Statement("member_view").Project(scanSubject),
+		grantView:          stmts.Statement("grant_view").Project(scanGrant),
 	}
 }
 
@@ -133,7 +135,7 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 // each read model's declared fields against its columns, and joins the
 // failures, each naming its statement.
 func (s *Store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return query.Verify(ctx, sess, s.stmts, s.subjectView, s.memberView)
+	return query.Verify(ctx, sess, s.stmts, s.subjectView, s.memberView, s.grantView)
 }
 
 // AddSubject adds a subject, and a group's pair with itself in the group

@@ -12,11 +12,14 @@
 //   - [CreateSubject]: the subject create's body.
 //   - [Subject]: a subject as the routes present it, in the subject list
 //     and a group's member list.
+//   - [Grant]: a grant as the routes present it, in the grant list.
 //
 // # Statuses
 //
-// The groups answer a refused management command with 403 and a conflict,
-// which a caller who may manage alone ever gets, with 409. A list a caller
+// The groups answer a refused management command with 403, except a grant
+// command that names a resource, which answers 404, so a caller who may not
+// manage the resource can't learn that it exists. A conflict, which a
+// caller who may manage alone ever gets, is a 409. A list a caller
 // may not read is an empty page with a total of 0. A body, a query, a
 // subject's kind, or a path ID the routes can't take is a 400, and a
 // database that can't be reached is a 503.

@@ -90,6 +90,7 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 		reply        string
 		method, path string
 		body         string
+		query        string
 		ifMatch      []string
 		stdout       string
 	}{
@@ -177,6 +178,30 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 			method: "DELETE", path: "/api/subjects/" + unitID + "/members/" + otherID,
 			stdout: "removed " + otherID + " from group " + unitID + "\n",
 		},
+		"access grant add service-wide": {
+			args: []string{"access", "grant", "add", strings.ToUpper(otherID), "administrator"}, status: 204,
+			method: "PUT", path: "/api/grants/" + otherID + "/administrator",
+			stdout: "granted \"administrator\" to " + otherID + " service-wide\n",
+		},
+		"access grant add on a resource": {
+			args: []string{"access", "grant", "add", otherID, "reader", "--resource", strings.ToUpper(unitID)}, status: 204,
+			method: "PUT", path: "/api/grants/" + otherID + "/reader", query: "resource=" + unitID,
+			stdout: "granted \"reader\" to " + otherID + " on " + unitID + "\n",
+		},
+		"access grant remove service-wide": {
+			args: []string{"access", "grant", "remove", otherID, "operator"}, status: 204,
+			method: "DELETE", path: "/api/grants/" + otherID + "/operator",
+			stdout: "revoked \"operator\" from " + otherID + " service-wide\n",
+		},
+		"access grant remove on a resource, a role that needs escaping": {
+			args: []string{"access", "grant", "remove", otherID, "r&d/lead %", "--resource", unitID}, status: 204,
+			method: "DELETE", path: "/api/grants/" + otherID + "/r&d%2Flead%20%25", query: "resource=" + unitID,
+			stdout: "revoked \"r&d/lead %\" from " + otherID + " on " + unitID + "\n",
+		},
+		"access grant list": {
+			args: []string{"access", "grant", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/grants", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
 		"document label remove, a label of dots": {
 			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
@@ -192,8 +217,8 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 				t.Errorf("result = %+v, want code 0 and stdout %q", r, tc.stdout)
 			}
 			got := s.only(t)
-			if got.method != tc.method || got.path != tc.path || got.body != tc.body || len(got.query) != 0 {
-				t.Errorf("request = %+v, want %s %s with body %s", got, tc.method, tc.path, tc.body)
+			if got.method != tc.method || got.path != tc.path || got.body != tc.body || got.query.Encode() != tc.query {
+				t.Errorf("request = %+v, want %s %s?%s with body %s", got, tc.method, tc.path, tc.query, tc.body)
 			}
 			if !slices.Equal(got.ifMatch, tc.ifMatch) {
 				t.Errorf("If-Match = %q, want %q", got.ifMatch, tc.ifMatch)
@@ -241,6 +266,9 @@ func TestAPI_ListsSendTheReadFlags(t *testing.T) {
 	})
 	t.Run("a group's members", func(t *testing.T) {
 		expectQuery(t, []string{"access", "group", "member", "list", unitID, "--cursor", "abc", "--filter", "kind=human"}, "cursor=abc&kind=human")
+	})
+	t.Run("grants", func(t *testing.T) {
+		expectQuery(t, []string{"access", "grant", "list", "--filter", "resource_id[null]", "--filter", "role=reader", "--sort", "subject_id", "--size", "5"}, "resource_id[null]=&role=reader&size=5&sort=subject_id")
 	})
 	t.Run("groups", func(t *testing.T) {
 		expectQuery(t, []string{"access", "group", "list", "--sort", "-id", "--page", "2"}, "kind=group&page=2&sort=-id")
@@ -333,6 +361,15 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{"2 arguments", []string{"access", "group", "member", "add", unitID}},
 		{"1 argument", []string{"access", "group", "member", "list"}},
 		{"--page must be at least 1", []string{"access", "group", "member", "list", unitID, "--page", "0"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "grant", "add", "nope", "reader"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "grant", "remove", "nope", "reader"}},
+		{"<role> must not be empty", []string{"access", "grant", "add", otherID, ""}},
+		{`<role> must not be ".."`, []string{"access", "grant", "remove", otherID, ".."}},
+		{`--resource: "nope" is not a UUID`, []string{"access", "grant", "add", otherID, "reader", "--resource", "nope"}},
+		{`--resource: "" is not a UUID`, []string{"access", "grant", "remove", otherID, "reader", "--resource", ""}},
+		{"2 arguments", []string{"access", "grant", "add", otherID}},
+		{"--size must be at least 1", []string{"access", "grant", "list", "--size", "0"}},
+		{"unknown command", []string{"access", "grant", "show"}},
 	} {
 		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
 			s := serve(t, http.StatusOK, "application/json", `{}`)
@@ -385,6 +422,9 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"access", "group", "member", "list", unitID},
 			{"access", "group", "member", "add", unitID, otherID},
 			{"access", "group", "member", "remove", unitID, otherID},
+			{"access", "grant", "add", otherID, "reader", "--resource", unitID},
+			{"access", "grant", "remove", otherID, "reader"},
+			{"access", "grant", "list"},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -513,6 +553,21 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"access", "group", "member", "remove", unitID, otherID}, http.StatusConflict,
 			`{"title":"Conflict","status":409,"detail":"the subject is not a member of the group"}`,
 			"warden access group member remove: 409 Conflict: the subject is not a member of the group\n",
+		},
+		"a grant on a resource the caller may not manage": {
+			[]string{"access", "grant", "add", otherID, "reader", "--resource", unitID}, http.StatusNotFound,
+			`{"title":"Not Found","status":404}`,
+			"warden access grant add: 404 Not Found\n",
+		},
+		"a service-wide grant from a caller who may not manage access": {
+			[]string{"access", "grant", "remove", otherID, "reader"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access grant remove: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a duplicate grant": {
+			[]string{"access", "grant", "add", otherID, "reader", "--resource", unitID}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the subject already holds the grant"}`,
+			"warden access grant add: 409 Conflict: the subject already holds the grant\n",
 		},
 		"no detail": {
 			[]string{"unit", "get", unitID}, http.StatusNotFound,

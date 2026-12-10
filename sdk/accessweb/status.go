@@ -62,3 +62,10 @@ func refusal(err error) string {
 	}
 	return strings.TrimPrefix(err.Error(), "query: ")
 }
+
+func concealed(err error) error {
+	if errors.Is(err, access.ErrRefused) {
+		return web.Problem{Status: http.StatusNotFound}
+	}
+	return err
+}

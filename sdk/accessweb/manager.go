@@ -34,6 +34,18 @@ type Manager interface {
 	// Members returns one page of group's direct members caller may
 	// list; a read it refuses unwraps to query.ErrDirectives.
 	Members(ctx context.Context, s sqlate.Session, caller, group uuid.UUID, read access.Read) (query.Collection[access.Subject], error)
+	// AddGrant adds a grant, refusing a caller who may not manage its
+	// resource, or the service when it is service-wide, with
+	// access.ErrRefused; a subject, a role, or a resource that doesn't
+	// exist, a grant on the service resource, and a grant the subject
+	// already holds are each sdk/access's conflict.
+	AddGrant(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, grant access.Grant) error
+	// RemoveGrant removes a grant, authorized as AddGrant is; a grant the
+	// subject doesn't hold is access.ErrGrantMissing.
+	RemoveGrant(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, grant access.Grant) error
+	// Grants returns one page of the grants caller may manage; a read it
+	// refuses unwraps to query.ErrDirectives.
+	Grants(ctx context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.Grant], error)
 }
 
 var _ Manager = (*access.Manager)(nil)

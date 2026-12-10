@@ -75,13 +75,13 @@ func TestCLI_NoCaller(t *testing.T) {
 	}
 }
 
-func TestCLI_AccessHelpListsSubjectAndGroup(t *testing.T) {
+func TestCLI_AccessHelpListsSubjectGroupAndGrant(t *testing.T) {
 	res := integration.Run(t, "access")
 
 	if res.Code != process.ExitUsage {
 		t.Errorf("code = %d, want %d; stderr = %q", res.Code, process.ExitUsage, res.Stderr)
 	}
-	for _, noun := range []string{"subject", "group"} {
+	for _, noun := range []string{"subject", "group", "grant"} {
 		if !strings.Contains(res.Stdout, noun) {
 			t.Errorf("stdout = %q, want the access help listing %s", res.Stdout, noun)
 		}

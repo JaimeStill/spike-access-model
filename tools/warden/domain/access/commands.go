@@ -16,7 +16,10 @@ import (
 	"github.com/JaimeStill/spike-access-model/tools/warden/output"
 )
 
-const subjects = "/api/subjects"
+const (
+	subjects = "/api/subjects"
+	grants   = "/api/grants"
+)
 
 var kinds = []string{"human", "machine", "group"}
 
@@ -27,7 +30,13 @@ var kinds = []string{"human", "machine", "group"}
 // the member and the group, and its list prints the service's JSON. Only a
 // caller who manages access service-wide may create a subject or change a
 // membership; the service refuses any other with 403, and lists it no
-// subject and no member.
+// subject and no member. The grant command's add and remove print one line
+// naming the role, the subject, and the resource or the service, and its
+// list prints the service's JSON. A caller who manages access on a
+// resource, or above it, may change a grant on it, and one who manages
+// access service-wide may change any grant; the service answers any other
+// caller 404 for a grant on a resource and 403 for a service-wide one, and
+// lists it only the grants on what it manages.
 func Commands(client *graph.Node[*api.Client]) []*cli.Command {
 	access := &cli.Command{Name: "access", Summary: "Manage who holds access: subjects and groups"}
 	subject := &cli.Command{Name: "subject", Summary: "Create and list people, machines, and groups"}
@@ -47,7 +56,13 @@ func Commands(client *graph.Node[*api.Client]) []*cli.Command {
 		groupListCommand(client),
 		member,
 	)
-	access.Add(subject, group)
+	grant := &cli.Command{Name: "grant", Summary: "Add, remove, and list grants of a role to a subject, on a resource or service-wide"}
+	grant.Add(
+		grantAddCommand(client),
+		grantRemoveCommand(client),
+		grantListCommand(client),
+	)
+	access.Add(subject, group, grant)
 	return []*cli.Command{access}
 }
 
@@ -207,7 +222,7 @@ func memberRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
 		(*api.Client).Delete)
 }
 
-func memberChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string) error) *cli.Command {
+func memberChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string, url.Values) error) *cli.Command {
 	var group, member uuid.UUID
 	cmd := &cli.Command{
 		Name:     name,
@@ -222,12 +237,92 @@ func memberChangeCommand(client *graph.Node[*api.Client], name, summary, line st
 			return err
 		},
 		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			if err := send(inv.Get(client), ctx, members(group)+"/"+member.String()); err != nil {
+			if err := send(inv.Get(client), ctx, members(group)+"/"+member.String(), nil); err != nil {
 				return err
 			}
 			_, err := fmt.Fprintf(inv.Stdout, line, group, member)
 			return err
 		},
 	}
+	return cmd.Use(client)
+}
+
+func grantAddCommand(client *graph.Node[*api.Client]) *cli.Command {
+	return grantChangeCommand(client, "add", "Grant a role to a person, a machine, or a group, on a resource or service-wide",
+		"granted %q to %s", (*api.Client).Put)
+}
+
+func grantRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
+	return grantChangeCommand(client, "remove", "Take back a role granted to a subject, on a resource or service-wide",
+		"revoked %q from %s", (*api.Client).Delete)
+}
+
+func grantChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string, url.Values) error) *cli.Command {
+	var (
+		subject  uuid.UUID
+		role     string
+		resource string
+		query    url.Values
+		where    string
+	)
+	cmd := &cli.Command{
+		Name:     name,
+		Summary:  summary,
+		Synopsis: "<subject> <role>",
+		Args:     cli.ExactArgs(2),
+		Validate: func(inv *cli.Invocation) (err error) {
+			if subject, err = input.ID("<subject>", inv.Args[0]); err != nil {
+				return err
+			}
+			role = inv.Args[1]
+			if err := input.Role("<role>", role); err != nil {
+				return err
+			}
+			where = "service-wide"
+			if !inv.Changed("resource") {
+				return nil
+			}
+			id, err := input.ID("--resource", resource)
+			if err != nil {
+				return err
+			}
+			query = url.Values{"resource": {id.String()}}
+			where = "on " + id.String()
+			return nil
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			if err := send(inv.Get(client), ctx, grants+"/"+subject.String()+"/"+url.PathEscape(role), query); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintf(inv.Stdout, line+" %s\n", role, subject, where)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&resource, "resource", "", "the `id` of the unit or document the grant is on; service-wide when not given")
+	return cmd.Use(client)
+}
+
+func grantListCommand(client *graph.Node[*api.Client]) *cli.Command {
+	var (
+		flags input.ReadFlags
+		query url.Values
+	)
+	cmd := &cli.Command{
+		Name:    "list",
+		Summary: "List the grants on what the caller manages, one page at a time, with the total",
+		Args:    cli.NoArgs,
+		Validate: func(inv *cli.Invocation) (err error) {
+			query, err = flags.Query(inv)
+			return err
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			page, err := inv.Get(client).Get(ctx, grants, query)
+			if err != nil {
+				return err
+			}
+			return output.JSON(inv.Stdout, page)
+		},
+	}
+	flags.Bind(cmd)
 	return cmd.Use(client)
 }

@@ -15,9 +15,11 @@
 //     the whole service.
 //   - [Manager], built by [NewManager] over a Store and the management
 //     capability's name: the management commands,
-//     [Manager.CreateSubject], [Manager.AddMembership], and
-//     [Manager.RemoveMembership], and lists, [Manager.Subjects] and
-//     [Manager.Members], each authorized by the scope pattern.
+//     [Manager.CreateSubject], [Manager.AddMembership],
+//     [Manager.RemoveMembership], [Manager.AddGrant], and
+//     [Manager.RemoveGrant], and lists, [Manager.Subjects],
+//     [Manager.Members], and [Manager.Grants], each authorized by the scope
+//     pattern.
 //   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
@@ -85,5 +87,11 @@
 // What isn't a resource, such as the subjects, is managed service-wide: a
 // [Manager] tests the scope pattern on [ServiceResource] under the
 // management capability, which the service names and its role grants
-// service-wide. The package names no capability of its own.
+// service-wide. A grant on a resource is managed on the resource: a
+// [Manager] tests the scope pattern on the resource under the same
+// capability, so a grant of it on a container lets its holder grant
+// anything beneath the container, the management capability's own role
+// included. [Manager.Grants] shows a caller the grants on what it
+// manages, and the service-wide grants when it manages service-wide. The
+// package names no capability of its own.
 package access

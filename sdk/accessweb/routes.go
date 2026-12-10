@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
+	"strings"
 	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
@@ -44,7 +45,15 @@ type handler struct {
 // /{group}/members lists a group's direct members, a page of [Subject], and
 // a PUT and a DELETE of /{group}/members/{member}, which take no body, add
 // and remove a membership and answer 204. A path ID that isn't a UUID is a
-// 400. A missing field is a wiring defect and panics, naming the field.
+// 400. /grants lists the grants the caller may manage, a page of [Grant];
+// a filter on subject_id, role, or resource_id narrows it. A PUT and a
+// DELETE of /grants/{subject}/{role}, which take no body, add and remove
+// the grant of the role, by its name, to the subject, and answer 204; a
+// resource query parameter, one UUID, makes it the grant on that resource,
+// and without one the grant is service-wide. A resource that isn't one
+// UUID is a 400, and a caller who may not manage the resource, which may
+// not exist, gets 404, as for a resource it can't see. A missing field is
+// a wiring defect and panics, naming the field.
 func (r Routes) Groups() []*web.Group {
 	switch {
 	case r.Manager == nil:
@@ -67,7 +76,12 @@ func (r Routes) Groups() []*web.Group {
 	subjects.HandleErr("GET", "/{group}/members", h.members)
 	subjects.HandleErr("PUT", "/{group}/members/{member}", h.addMembership)
 	subjects.HandleErr("DELETE", "/{group}/members/{member}", h.removeMembership)
-	return []*web.Group{subjects}
+	grants := web.NewGroup("/grants")
+	grants.SetErrorWriter(ew)
+	grants.HandleErr("GET", "", h.grants)
+	grants.HandleErr("PUT", "/{subject}/{role}", h.addGrant)
+	grants.HandleErr("DELETE", "/{subject}/{role}", h.removeGrant)
+	return []*web.Group{subjects, grants}
 }
 
 func (h *handler) createSubject(w http.ResponseWriter, r *http.Request) error {
@@ -157,6 +171,78 @@ func (h *handler) changeMembership(w http.ResponseWriter, r *http.Request, chang
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (h *handler) grants(w http.ResponseWriter, r *http.Request) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	q, err := web.ParseQuery(r.URL.Query(), h.Limits)
+	if err != nil {
+		return err
+	}
+	page, err := list(r.Context(), h.Database, func(ctx context.Context, s sqlate.Session) (query.Collection[access.Grant], error) {
+		return h.Manager.Grants(ctx, s, caller, readOf(q))
+	})
+	if err != nil {
+		return err
+	}
+	items := make([]Grant, len(page.Items))
+	for i, g := range page.Items {
+		items[i] = Grant{SubjectID: g.SubjectID, Role: g.Role, ResourceID: g.ResourceID}
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging(page)))
+}
+
+func (h *handler) addGrant(w http.ResponseWriter, r *http.Request) error {
+	return h.changeGrant(w, r, h.Manager.AddGrant)
+}
+
+func (h *handler) removeGrant(w http.ResponseWriter, r *http.Request) error {
+	return h.changeGrant(w, r, h.Manager.RemoveGrant)
+}
+
+func (h *handler) changeGrant(w http.ResponseWriter, r *http.Request, change func(context.Context, *sqlate.Tx, uuid.UUID, access.Grant) error) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	subject, err := pathID(r, "subject")
+	if err != nil {
+		return err
+	}
+	resource, err := resourceOf(r)
+	if err != nil {
+		return err
+	}
+	grant := access.Grant{SubjectID: subject, Role: r.PathValue("role"), ResourceID: resource}
+	_, err = command(r.Context(), h.Database, func(ctx context.Context, tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, change(ctx, tx, caller, grant)
+	})
+	if err != nil && resource != nil {
+		return concealed(err)
+	}
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func resourceOf(r *http.Request) (*uuid.UUID, error) {
+	values, named := r.URL.Query()["resource"]
+	if !named {
+		return nil, nil
+	}
+	if len(values) != 1 {
+		return nil, &web.QueryError{Param: "resource", Value: strings.Join(values, ","), Reason: "must be given once"}
+	}
+	id, err := uuid.Parse(values[0])
+	if err != nil {
+		return nil, &web.QueryError{Param: "resource", Value: values[0], Reason: "must be a UUID"}
+	}
+	return &id, nil
 }
 
 func pathID(r *http.Request, name string) (uuid.UUID, error) {

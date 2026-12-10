@@ -24,11 +24,13 @@ type Read struct {
 // authorized by the management capability the service names, through the
 // scope pattern every statement of the service applies. A command or a list
 // that isn't about a resource needs the capability service-wide, which the
-// scope pattern finds on [ServiceResource]. A command checks the caller's
-// authority before anything else, so a caller who may not manage learns
-// nothing about what exists, and runs in the transaction it is given. A
-// list includes the scope pattern in its statement, so a caller who may not
-// manage gets an empty page, not an error.
+// scope pattern finds on [ServiceResource]; a grant on a resource needs it
+// on the resource, which a grant on the resource or on any container above
+// it gives. A command checks the caller's authority before anything else,
+// so a caller who may not manage learns nothing about what exists, and runs
+// in the transaction it is given. A list includes the scope pattern in its
+// statement, so a caller who may not manage gets an empty page, not an
+// error.
 type Manager struct {
 	store      *Store
 	capability string
@@ -54,7 +56,7 @@ func NewManager(store *Store, capability string) *Manager {
 // [Group] is [ErrKindRefused]. Either refusal writes nothing and leaves tx
 // usable.
 func (m *Manager) CreateSubject(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, kind Kind) (Subject, error) {
-	if err := m.authorize(ctx, tx, caller); err != nil {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
 		return Subject{}, err
 	}
 	subject := Subject{ID: uuid.NewV7(), Kind: kind}
@@ -81,7 +83,7 @@ func (m *Manager) Subjects(ctx context.Context, s sqlate.Session, caller uuid.UU
 // [Store.AddMembership] refuses, in its order. Every refusal writes nothing
 // and leaves tx usable.
 func (m *Manager) AddMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, membership Membership) error {
-	if err := m.authorize(ctx, tx, caller); err != nil {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
 		return err
 	}
 	return m.store.AddMembership(ctx, tx, membership)
@@ -94,7 +96,7 @@ func (m *Manager) AddMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.
 // have is [ErrMembershipMissing]. Either refusal writes nothing and leaves
 // tx usable.
 func (m *Manager) RemoveMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, membership Membership) error {
-	if err := m.authorize(ctx, tx, caller); err != nil {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
 		return err
 	}
 	return m.store.RemoveMembership(ctx, tx, membership)
@@ -111,8 +113,50 @@ func (m *Manager) Members(ctx context.Context, s sqlate.Session, caller, group u
 	return list(ctx, s, m.store.memberView, read, args)
 }
 
-func (m *Manager) authorize(ctx context.Context, s sqlate.Session, caller uuid.UUID) error {
-	manages, err := m.store.manages.One(ctx, s, m.scope(caller))
+// AddGrant adds a grant, as [Store.AddGrant] does. A grant on a resource
+// needs caller to hold the management capability on the resource, and a
+// service-wide grant needs it service-wide; it refuses any other caller,
+// and a resource that does not exist, with [ErrRefused] before it reads
+// anything else. Then it refuses what [Store.AddGrant] refuses, in its
+// order: a grant on [ServiceResource], which only a service-wide manager
+// reaches, is [ErrTargetRefused]. Every refusal writes nothing and leaves
+// tx usable.
+func (m *Manager) AddGrant(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, grant Grant) error {
+	if err := m.authorize(ctx, tx, caller, grant.ResourceID); err != nil {
+		return err
+	}
+	return m.store.AddGrant(ctx, tx, grant)
+}
+
+// RemoveGrant removes a grant, as [Store.RemoveGrant] does. It authorizes
+// as [Manager.AddGrant] does, refusing with [ErrRefused] before it reads
+// anything else; then a grant the subject does not hold is
+// [ErrGrantMissing]. Either refusal writes nothing and leaves tx usable.
+func (m *Manager) RemoveGrant(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, grant Grant) error {
+	if err := m.authorize(ctx, tx, caller, grant.ResourceID); err != nil {
+		return err
+	}
+	return m.store.RemoveGrant(ctx, tx, grant)
+}
+
+// Grants returns one page of the grants caller may manage, with the total:
+// each grant on a resource caller holds the management capability on, and
+// each service-wide grant when caller holds it service-wide. A caller who
+// holds it nowhere gets an empty page with a total of 0. The fields are
+// subject_id, a uuid; role, a text; resource_id, a uuid, null for a
+// service-wide grant; and target_id, a uuid, the resource_id or, for a
+// service-wide grant, [ServiceResource]. The key is subject_id, role, and
+// target_id, so a sort on them continues by cursor, and a sort on
+// resource_id does not. The refused reads are those of
+// [Manager.Subjects].
+func (m *Manager) Grants(ctx context.Context, s sqlate.Session, caller uuid.UUID, read Read) (query.Collection[Grant], error) {
+	return list(ctx, s, m.store.grantView, read, m.scope(caller))
+}
+
+func (m *Manager) authorize(ctx context.Context, s sqlate.Session, caller uuid.UUID, resource *uuid.UUID) error {
+	args := m.scope(caller)
+	args["resource_id"] = nullable(resource)
+	manages, err := m.store.manages.One(ctx, s, args)
 	switch {
 	case err != nil:
 		return err
@@ -158,4 +202,25 @@ func scanSubject(row query.Row) (Subject, error) {
 		return Subject{}, fmt.Errorf("access: subject ID %q: %w", id, err)
 	}
 	return Subject{ID: parsed, Kind: Kind(kind)}, nil
+}
+
+func scanGrant(row query.Row) (Grant, error) {
+	var subject, role, target string
+	var resource *string
+	if err := row.Scan(&subject, &role, &resource, &target); err != nil {
+		return Grant{}, err
+	}
+	grant := Grant{Role: role}
+	var err error
+	if grant.SubjectID, err = uuid.Parse(subject); err != nil {
+		return Grant{}, fmt.Errorf("access: grant subject ID %q: %w", subject, err)
+	}
+	if resource != nil {
+		id, err := uuid.Parse(*resource)
+		if err != nil {
+			return Grant{}, fmt.Errorf("access: grant resource ID %q: %w", *resource, err)
+		}
+		grant.ResourceID = &id
+	}
+	return grant, nil
 }

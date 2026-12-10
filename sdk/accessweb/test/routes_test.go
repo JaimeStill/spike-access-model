@@ -39,6 +39,8 @@ type fake struct {
 	inTx       bool
 	err        error
 	page       query.Collection[access.Subject]
+	grant      access.Grant
+	grants     query.Collection[access.Grant]
 	calls      int
 }
 
@@ -72,6 +74,25 @@ func (f *fake) Members(_ context.Context, s sqlate.Session, caller, group uuid.U
 	_, f.inTx = s.(*sqlate.Tx)
 	f.caller, f.group, f.read = caller, group, read
 	return f.page, f.err
+}
+
+func (f *fake) AddGrant(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, grant access.Grant) error {
+	f.calls++
+	f.caller, f.grant, f.changed, f.inTx = caller, grant, "add", tx != nil
+	return f.err
+}
+
+func (f *fake) RemoveGrant(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, grant access.Grant) error {
+	f.calls++
+	f.caller, f.grant, f.changed, f.inTx = caller, grant, "remove", tx != nil
+	return f.err
+}
+
+func (f *fake) Grants(_ context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.Grant], error) {
+	f.calls++
+	_, f.inTx = s.(*sqlate.Tx)
+	f.caller, f.read = caller, read
+	return f.grants, f.err
 }
 
 type server struct {
