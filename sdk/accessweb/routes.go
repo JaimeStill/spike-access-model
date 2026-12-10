@@ -239,10 +239,10 @@ func (h *handler) changeGrant(w http.ResponseWriter, r *http.Request, change fun
 	_, err = command(r.Context(), h.Database, func(ctx context.Context, tx *sqlate.Tx) (struct{}, error) {
 		return struct{}{}, change(ctx, tx, caller, grant)
 	})
-	if err != nil && resource != nil {
+	switch {
+	case err != nil && resource != nil:
 		return concealed(err)
-	}
-	if err != nil {
+	case err != nil:
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -375,14 +375,6 @@ func (h *handler) changeSubjectLabel(w http.ResponseWriter, r *http.Request, cha
 	return nil
 }
 
-func writeLabels(w http.ResponseWriter, q web.Query, page query.Collection[access.Label]) error {
-	items := make([]Label, len(page.Items))
-	for i, l := range page.Items {
-		items[i] = Label{Name: l.Name, Set: l.Set}
-	}
-	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging(page)))
-}
-
 func resourceOf(r *http.Request) (*uuid.UUID, error) {
 	values, named := r.URL.Query()["resource"]
 	if !named {
@@ -410,6 +402,14 @@ func writeSubjects(w http.ResponseWriter, q web.Query, page query.Collection[acc
 	items := make([]Subject, len(page.Items))
 	for i, s := range page.Items {
 		items[i] = subjectOf(s)
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging(page)))
+}
+
+func writeLabels(w http.ResponseWriter, q web.Query, page query.Collection[access.Label]) error {
+	items := make([]Label, len(page.Items))
+	for i, l := range page.Items {
+		items[i] = Label{Name: l.Name, Set: l.Set}
 	}
 	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging(page)))
 }
