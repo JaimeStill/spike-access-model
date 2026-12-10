@@ -219,7 +219,8 @@ bin/warden unit create --name Contoso --as "$carol"
 request `warden` sends. [One predicate decides](docs/one-predicate.md) explains how the service
 reaches these answers and what proves them, [Nested groups](docs/nested-groups.md) does the same for
 groups, and [Label sets](docs/label-sets.md) does the same for labels, with Hana changing Payroll's
-labels.
+labels. [Access management](docs/access-management.md) shows Ivan managing access, and the way
+back from a label nobody holds.
 
 ### Clean up
 

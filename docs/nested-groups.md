@@ -8,8 +8,9 @@ service chooses the form at startup. Both forms read the same tables and give th
 
 A group is a third kind of subject, beside `human` and `machine`. Its members are people, machines,
 and other groups. Like the rest of the access model, groups live in
-[`sdk/access`](../sdk/access/), which names no unit or document. The service has no route that
-changes a group. The `demo` data adds its groups through `sdk/access`'s Go functions.
+[`sdk/access`](../sdk/access/), which names no unit or document. The `demo` data adds its groups
+through `sdk/access`'s Go functions. An administrator creates groups and changes their members
+through the routes [Access management](access-management.md) describes.
 
 ## The schema it adds
 
@@ -201,5 +202,3 @@ renamed document 5eed0003-0000-4000-8000-000000000004, now at version 3
 - **Changes that nest groups take turns** across the whole database, through one advisory lock.
 - **The cycle check and the upkeep rely on READ COMMITTED.** No test runs a membership change at
   another isolation level.
-- **Nothing adds or removes a membership through the API or `warden`.** Only the seed and
-  `sdk/access`'s Go functions do.

@@ -33,7 +33,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 3. Labels block a reader despite any grant, in `all` and `any` sets:
    [Label sets](../docs/label-sets.md). The cost of the label step waits for the `measurement` task.
 4. Subjects, groups, memberships, grants, and labels are managed through routes the same predicate
-   authorizes.
+   authorizes: [Access management](../docs/access-management.md).
 5. Every access change emits one event that listening clients follow.
 6. Share and revoke are authorized, and take effect on the next read.
 7. Every page and total matches an expected result computed independently of the SQL.
@@ -54,8 +54,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **labels** (built): label sets that block a reader despite a grant, in
   [`sdk/access`](../sdk/access/) and its predicate, and the service's document-label routes:
   [Label sets](../docs/label-sets.md)
-- **management** (planned): a package beside `sdk/access` that publishes a route group for managing
-  subjects, groups, memberships, grants, and labels
+- **management** (built): the management commands and lists in [`sdk/access`](../sdk/access/), and
+  the route group that serves them, [`sdk/accessweb`](../sdk/accessweb/), for subjects, groups,
+  memberships, grants, label sets, labels, and held labels:
+  [Access management](../docs/access-management.md)
 - **events** (planned): one event per access-changing command, through go-messaging's outbox
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate
