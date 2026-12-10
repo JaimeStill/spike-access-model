@@ -24,6 +24,16 @@ type Manager interface {
 	// Subjects returns one page of the subjects caller may list; a read
 	// it refuses unwraps to query.ErrDirectives.
 	Subjects(ctx context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.Subject], error)
+	// AddMembership makes a subject a member of a group; a group or a
+	// member that doesn't exist, a group that isn't one, a membership
+	// the group already has, and a cycle are each sdk/access's conflict.
+	AddMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, membership access.Membership) error
+	// RemoveMembership removes a subject from a group; a membership the
+	// group doesn't have is access.ErrMembershipMissing.
+	RemoveMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, membership access.Membership) error
+	// Members returns one page of group's direct members caller may
+	// list; a read it refuses unwraps to query.ErrDirectives.
+	Members(ctx context.Context, s sqlate.Session, caller, group uuid.UUID, read access.Read) (query.Collection[access.Subject], error)
 }
 
 var _ Manager = (*access.Manager)(nil)

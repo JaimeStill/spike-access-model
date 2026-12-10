@@ -163,6 +163,20 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 			method: "POST", path: "/api/subjects", body: `{"kind":"group"}`,
 			stdout: "created group " + otherID + "\n",
 		},
+		"access group member list": {
+			args: []string{"access", "group", "member", "list", strings.ToUpper(unitID)}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/subjects/" + unitID + "/members", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access group member add": {
+			args: []string{"access", "group", "member", "add", unitID, otherID}, status: 204,
+			method: "PUT", path: "/api/subjects/" + unitID + "/members/" + otherID,
+			stdout: "added " + otherID + " to group " + unitID + "\n",
+		},
+		"access group member remove": {
+			args: []string{"access", "group", "member", "remove", unitID, otherID}, status: 204,
+			method: "DELETE", path: "/api/subjects/" + unitID + "/members/" + otherID,
+			stdout: "removed " + otherID + " from group " + unitID + "\n",
+		},
 		"document label remove, a label of dots": {
 			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
@@ -224,6 +238,9 @@ func TestAPI_ListsSendTheReadFlags(t *testing.T) {
 	})
 	t.Run("two kinds of subject", func(t *testing.T) {
 		expectQuery(t, []string{"access", "subject", "list", "--kind", "human", "--kind", "machine"}, "kind=human&kind=machine")
+	})
+	t.Run("a group's members", func(t *testing.T) {
+		expectQuery(t, []string{"access", "group", "member", "list", unitID, "--cursor", "abc", "--filter", "kind=human"}, "cursor=abc&kind=human")
 	})
 	t.Run("groups", func(t *testing.T) {
 		expectQuery(t, []string{"access", "group", "list", "--sort", "-id", "--page", "2"}, "kind=group&page=2&sort=-id")
@@ -310,6 +327,12 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{`--kind "robot" is not human, machine, or group`, []string{"access", "subject", "list", "--kind", "robot"}},
 		{"group list lists groups alone", []string{"access", "group", "list", "--filter", "kind=human"}},
 		{"unknown command", []string{"access", "subject", "delete"}},
+		{`<group>: "nope" is not a UUID`, []string{"access", "group", "member", "add", "nope", otherID}},
+		{`<member>: "nope" is not a UUID`, []string{"access", "group", "member", "remove", unitID, "nope"}},
+		{`<group>: "nope" is not a UUID`, []string{"access", "group", "member", "list", "nope"}},
+		{"2 arguments", []string{"access", "group", "member", "add", unitID}},
+		{"1 argument", []string{"access", "group", "member", "list"}},
+		{"--page must be at least 1", []string{"access", "group", "member", "list", unitID, "--page", "0"}},
 	} {
 		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
 			s := serve(t, http.StatusOK, "application/json", `{}`)
@@ -359,6 +382,9 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"access", "subject", "list"},
 			{"access", "group", "create"},
 			{"access", "group", "list"},
+			{"access", "group", "member", "list", unitID},
+			{"access", "group", "member", "add", unitID, otherID},
+			{"access", "group", "member", "remove", unitID, otherID},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -472,6 +498,21 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"access", "subject", "create", "--kind", "human"}, http.StatusForbidden,
 			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
 			"warden access subject create: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a membership change from a caller who may not manage access": {
+			[]string{"access", "group", "member", "add", unitID, otherID}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access group member add: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a cycle": {
+			[]string{"access", "group", "member", "add", unitID, otherID}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the membership would make a group contain itself"}`,
+			"warden access group member add: 409 Conflict: the membership would make a group contain itself\n",
+		},
+		"an absent membership": {
+			[]string{"access", "group", "member", "remove", unitID, otherID}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the subject is not a member of the group"}`,
+			"warden access group member remove: 409 Conflict: the subject is not a member of the group\n",
 		},
 		"no detail": {
 			[]string{"unit", "get", unitID}, http.StatusNotFound,

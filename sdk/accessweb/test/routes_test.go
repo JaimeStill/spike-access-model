@@ -30,13 +30,16 @@ var (
 )
 
 type fake struct {
-	caller uuid.UUID
-	kind   access.Kind
-	read   access.Read
-	inTx   bool
-	err    error
-	page   query.Collection[access.Subject]
-	calls  int
+	caller     uuid.UUID
+	kind       access.Kind
+	read       access.Read
+	group      uuid.UUID
+	membership access.Membership
+	changed    string
+	inTx       bool
+	err        error
+	page       query.Collection[access.Subject]
+	calls      int
 }
 
 func (f *fake) CreateSubject(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, kind access.Kind) (access.Subject, error) {
@@ -49,6 +52,25 @@ func (f *fake) Subjects(_ context.Context, s sqlate.Session, caller uuid.UUID, r
 	f.calls++
 	_, f.inTx = s.(*sqlate.Tx)
 	f.caller, f.read = caller, read
+	return f.page, f.err
+}
+
+func (f *fake) AddMembership(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, membership access.Membership) error {
+	f.calls++
+	f.caller, f.membership, f.changed, f.inTx = caller, membership, "add", tx != nil
+	return f.err
+}
+
+func (f *fake) RemoveMembership(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, membership access.Membership) error {
+	f.calls++
+	f.caller, f.membership, f.changed, f.inTx = caller, membership, "remove", tx != nil
+	return f.err
+}
+
+func (f *fake) Members(_ context.Context, s sqlate.Session, caller, group uuid.UUID, read access.Read) (query.Collection[access.Subject], error) {
+	f.calls++
+	_, f.inTx = s.(*sqlate.Tx)
+	f.caller, f.group, f.read = caller, group, read
 	return f.page, f.err
 }
 
@@ -330,5 +352,143 @@ func TestRoutes_GroupsNeedsEveryField(t *testing.T) {
 			}()
 			r.Groups()
 		})
+	}
+}
+
+var (
+	groupID  = uuid.MustParse("00000000-0000-7000-8000-0000000000dd")
+	memberID = uuid.MustParse("00000000-0000-7000-8000-0000000000ee")
+	members  = "/api/subjects/" + groupID.String() + "/members"
+	joining  = members + "/" + memberID.String()
+)
+
+func TestMemberships_EachChangeAnswers204FromACommittedTransaction(t *testing.T) {
+	for method, change := range map[string]string{"PUT": "add", "DELETE": "remove"} {
+		t.Run(method, func(t *testing.T) {
+			m := &fake{}
+			s := serve(t, m, fromHeader)
+			rec := s.do(method, joining, "")
+			if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+				t.Fatalf("status = %d, body = %q, want 204 and no body", rec.Code, rec.Body)
+			}
+			want := access.Membership{GroupID: groupID, MemberID: memberID}
+			if m.changed != change || m.caller != callerID || m.membership != want || !m.inTx {
+				t.Errorf("the manager ran %q for %s with %+v in a transaction %t, want %q for %s with %+v in one", m.changed, m.caller, m.membership, m.inTx, change, callerID, want)
+			}
+			if got, want := s.ops(), []sqltest.Op{sqltest.OpBegin, sqltest.OpCommit}; !slices.Equal(got, want) {
+				t.Errorf("database calls = %v, want %v", got, want)
+			}
+			if begin := s.db.Calls()[0]; begin.TxOptions.ReadOnly {
+				t.Error("the command's transaction is read-only")
+			}
+		})
+	}
+}
+
+func TestMemberships_MapEachRefusalToItsStatusAndRollBack(t *testing.T) {
+	for _, method := range []string{"PUT", "DELETE"} {
+		for _, tc := range []struct {
+			err    error
+			status int
+		}{
+			{access.ErrRefused, http.StatusForbidden},
+			{access.ErrGroupRefused, http.StatusConflict},
+			{access.ErrSubjectMissing, http.StatusConflict},
+			{access.ErrMembershipExists, http.StatusConflict},
+			{access.ErrMembershipMissing, http.StatusConflict},
+			{access.ErrCycleRefused, http.StatusConflict},
+		} {
+			t.Run(method+" "+tc.err.Error(), func(t *testing.T) {
+				s := serve(t, &fake{err: tc.err}, fromHeader)
+				rec := s.do(method, joining, "")
+				if rec.Code != tc.status {
+					t.Fatalf("status = %d, want %d: %s", rec.Code, tc.status, rec.Body)
+				}
+				if got := decode[web.Problem](t, rec); got.Detail != tc.err.Error() {
+					t.Errorf("detail = %q, want %q", got.Detail, tc.err)
+				}
+				if got, want := s.ops(), []sqltest.Op{sqltest.OpBegin, sqltest.OpRollback}; !slices.Equal(got, want) {
+					t.Errorf("database calls = %v, want %v", got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestMemberships_APathIDThatIsNotAUUIDIs400BeforeTheManager(t *testing.T) {
+	for _, request := range []struct{ method, path string }{
+		{"PUT", "/api/subjects/x/members/" + memberID.String()},
+		{"PUT", members + "/x"},
+		{"DELETE", "/api/subjects/x/members/" + memberID.String()},
+		{"DELETE", members + "/0000"},
+		{"GET", "/api/subjects/x/members"},
+	} {
+		t.Run(request.method+" "+request.path, func(t *testing.T) {
+			m := &fake{}
+			s := serve(t, m, fromHeader)
+			if rec := s.do(request.method, request.path, ""); rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400: %s", rec.Code, rec.Body)
+			}
+			if m.calls != 0 || len(s.db.Calls()) != 0 {
+				t.Errorf("the request reached the manager %d times and the database with %v", m.calls, s.ops())
+			}
+		})
+	}
+}
+
+func TestMemberships_ARequestWithNoCallerReachesNothing(t *testing.T) {
+	m := &fake{}
+	s := serve(t, m, func(*http.Request) (uuid.UUID, error) { return uuid.UUID{}, errors.New("no caller") })
+	for _, request := range []struct{ method, path string }{{"PUT", joining}, {"DELETE", joining}, {"GET", members}} {
+		if rec := s.do(request.method, request.path, ""); rec.Code != http.StatusInternalServerError {
+			t.Errorf("%s %s: status = %d, want 500", request.method, request.path, rec.Code)
+		}
+	}
+	if m.calls != 0 || len(s.db.Calls()) != 0 {
+		t.Errorf("a request with no caller reached the manager %d times and the database with %v", m.calls, s.ops())
+	}
+}
+
+func TestMembers_TranslatesTheQueryAndAnswersThePageOfTheGroup(t *testing.T) {
+	member := access.Subject{ID: memberID, Kind: access.Human}
+	m := &fake{page: query.Collection[access.Subject]{Items: []access.Subject{member}, Total: 4, More: true, Next: "next-token"}}
+	s := serve(t, m, fromHeader)
+	rec := s.do("GET", members+"?size=1&sort=kind&kind=human", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	want := access.Read{
+		Directives: query.Directives{
+			Sort:    []query.Sort{{Field: "kind"}},
+			Filters: []query.Filter{{Field: "kind", Op: query.OpEq, Value: "human"}},
+		},
+		Page: query.Page{Number: 1, Size: 1},
+	}
+	if !reflect.DeepEqual(m.read, want) || m.group != groupID || m.caller != callerID || !m.inTx {
+		t.Errorf("the manager read %+v of %s for %s in a transaction %t, want %+v of %s for %s in one", m.read, m.group, m.caller, m.inTx, want, groupID, callerID)
+	}
+	if begin := s.db.Calls()[0]; begin.Op != sqltest.OpBegin || !begin.TxOptions.ReadOnly {
+		t.Errorf("first database call = %+v, want a read-only begin", begin)
+	}
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"items":[{"id":"`+memberID.String()+`","kind":"human"}],"page":1,"size":1,"total":4,"more":true,"next":"next-token"}`; got != want {
+		t.Errorf("body = %s, want %s", got, want)
+	}
+
+	m.page = query.Collection[access.Subject]{}
+	if got, want := strings.TrimSpace(s.do("GET", members+"?cursor=abc", "").Body.String()), `{"items":[],"size":20,"total":0,"more":false}`; got != want {
+		t.Errorf("an empty page = %s, want %s", got, want)
+	}
+	if m.read.After != "abc" {
+		t.Errorf("after = %q, want the cursor", m.read.After)
+	}
+}
+
+func TestMembers_ARefusedReadIs400(t *testing.T) {
+	s := serve(t, &fake{err: &query.UnknownFieldError{Field: "rank", Use: query.FieldUseFilter}}, fromHeader)
+	if rec := s.do("GET", members+"?rank=1", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400: %s", rec.Code, rec.Body)
+	}
+	if rec := s.do("GET", members+"?page=2&cursor=abc", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("a page and a cursor: status = %d, want 400: %s", rec.Code, rec.Body)
 	}
 }

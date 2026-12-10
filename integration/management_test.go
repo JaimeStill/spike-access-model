@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -199,4 +200,174 @@ func TestWarden_TheDemoAdministratorManagesSubjectsAndOthersAreRefused(t *testin
 	if res.Code != process.ExitUsage || !strings.Contains(res.Stderr, `--kind "person" is not human, machine, or group`) {
 		t.Errorf("an unknown kind = %+v, want a usage error that sends nothing", res)
 	}
+}
+
+func membersOf(group string) string { return "/api/subjects/" + group + "/members" }
+
+func membership(group, member string) string { return membersOf(group) + "/" + member }
+
+func (o *organization) nested(t *testing.T, ancestor, descendant string) bool {
+	t.Helper()
+	return len(texts(t, o.db, "SELECT ancestor_id::text FROM access_group_closure WHERE ancestor_id = '"+ancestor+"' AND descendant_id = '"+descendant+"'")) == 1
+}
+
+func TestManagement_AnAdministratorNestsGroupsAndAddsPeople(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		o := organizeUnder(t, form)
+		c := o.client
+		administrator := o.caller(t, access.Human, held{"administrator", everywhere})
+		outer := o.caller(t, access.Group, held{"reader", "sales"}).Value
+		created := func(kind string) string {
+			t.Helper()
+			return webtest.Decode[subject](t, c.Post(t, "/api/subjects", map[string]string{"kind": kind}, administrator), http.StatusCreated).ID
+		}
+		inner := created("group")
+		person := created("human")
+		others := []string{created("human"), created("machine"), created("human")}
+
+		for _, path := range []string{membership(outer, inner), membership(inner, person)} {
+			c.Put(t, path, nil, administrator).Expect(t, http.StatusNoContent)
+		}
+		if !o.nested(t, outer, inner) {
+			t.Error("the group closure lacks the outer group over the inner")
+		}
+		o.assertReads(t, as(person), []string{"sales", "west"}, []string{"forecast", "leads", "pipeline"})
+
+		for _, other := range others {
+			c.Put(t, membership(inner, other), nil, administrator).Expect(t, http.StatusNoContent)
+		}
+		want := append([]string{person}, others...)
+		slices.Sort(want)
+		if got := listedIDs(pagesByNumber[subject](t, c, administrator, membersOf(inner)+"?sort=id", len(want))); !slices.Equal(got, want) {
+			t.Errorf("members by number = %v, want %v", got, want)
+		}
+		if got := listedIDs(pagesByCursor[subject](t, c, administrator, membersOf(inner)+"?sort=id", len(want))); !slices.Equal(got, want) {
+			t.Errorf("members by cursor = %v, want %v", got, want)
+		}
+		if got := listedIDs(pagesByNumber[subject](t, c, administrator, membersOf(outer)+"?kind=group", 1)); !slices.Equal(got, []string{inner}) {
+			t.Errorf("the outer group's members = %v, want the inner group", got)
+		}
+
+		for name, tc := range map[string]struct {
+			method, path string
+			want         error
+		}{
+			"a cycle":                 {"PUT", membership(inner, outer), access.ErrCycleRefused},
+			"a group in itself":       {"PUT", membership(inner, inner), access.ErrCycleRefused},
+			"a group that is a human": {"PUT", membership(person, others[0]), access.ErrGroupRefused},
+			"a missing group":         {"PUT", membership(uuid.New().String(), person), access.ErrGroupRefused},
+			"a missing member":        {"PUT", membership(inner, uuid.New().String()), access.ErrSubjectMissing},
+			"a duplicate":             {"PUT", membership(inner, person), access.ErrMembershipExists},
+			"an absent membership":    {"DELETE", membership(outer, person), access.ErrMembershipMissing},
+		} {
+			if p := c.Do(t, tc.method, tc.path, nil, administrator).Problem(t, http.StatusConflict); p.Detail != tc.want.Error() {
+				t.Errorf("%s: detail = %q, want %q", name, p.Detail, tc.want)
+			}
+		}
+		for _, request := range []struct{ method, path string }{
+			{"PUT", membership("nope", person)},
+			{"DELETE", membership(inner, "nope")},
+			{"GET", membersOf("nope")},
+		} {
+			c.Do(t, request.method, request.path, nil, administrator).Expect(t, http.StatusBadRequest)
+		}
+		for name, group := range map[string]string{"a group that does not exist": uuid.New().String(), "a subject that is not a group": person} {
+			page := webtest.Decode[web.Page[subject]](t, c.Get(t, membersOf(group), administrator), http.StatusOK)
+			if len(page.Items) != 0 || page.Total == nil || *page.Total != 0 {
+				t.Errorf("the members of %s = %+v, want an empty page with a total of 0", name, page)
+			}
+		}
+
+		c.Delete(t, membership(outer, inner), administrator).Expect(t, http.StatusNoContent)
+		if o.nested(t, outer, inner) {
+			t.Error("the group closure keeps the outer group over the inner after the removal")
+		}
+		o.assertReads(t, as(person), nil, nil)
+	})
+}
+
+func TestManagement_AnOperatorAndAReaderChangeNoMembershipAndListNoMember(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		o := organizeUnder(t, form)
+		c := o.client
+		group := o.caller(t, access.Group, held{"reader", "sales"}).Value
+		member, outsider := o.caller(t, access.Human).Value, o.caller(t, access.Human).Value
+		o.changeMembership(t, (*access.Store).AddMembership, as(group), as(member))
+		before := texts(t, o.db, "SELECT group_id::text || member_id::text FROM access_membership ORDER BY 1")
+
+		for name, caller := range map[string]webtest.Header{
+			"an operator":           o.caller(t, access.Human, held{"operator", everywhere}),
+			"a reader":              o.caller(t, access.Human, held{"reader", everywhere}),
+			"a member of the group": as(member),
+		} {
+			t.Run(name, func(t *testing.T) {
+				for _, request := range []struct{ method, path string }{
+					{"PUT", membership(group, outsider)},
+					{"PUT", membership(group, member)},
+					{"PUT", membership(group, group)},
+					{"PUT", membership(member, outsider)},
+					{"DELETE", membership(group, member)},
+					{"DELETE", membership(group, outsider)},
+				} {
+					if p := c.Do(t, request.method, request.path, nil, caller).Problem(t, http.StatusForbidden); p.Detail != mayNotManage {
+						t.Errorf("%s %s: detail = %q, want %q", request.method, request.path, p.Detail, mayNotManage)
+					}
+				}
+				page := webtest.Decode[web.Page[subject]](t, c.Get(t, membersOf(group), caller), http.StatusOK)
+				if len(page.Items) != 0 || page.Total == nil || *page.Total != 0 || page.More {
+					t.Errorf("members = %+v, want an empty page with a total of 0", page)
+				}
+			})
+		}
+		if got := texts(t, o.db, "SELECT group_id::text || member_id::text FROM access_membership ORDER BY 1"); !slices.Equal(got, before) {
+			t.Errorf("memberships = %v, want them unchanged from %v", got, before)
+		}
+	})
+}
+
+func TestWarden_TheDemoAdministratorManagesMembersAndOthersAreRefused(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := openDemoUnder(t, form)
+		documents := func(caller string) []titled {
+			t.Helper()
+			return printed[web.Page[titled]](t, w.as(caller).succeed(t, "document", "list", "--sort", "id", "--size", "100")).Items
+		}
+		if got := documents(erin); len(got) != 0 {
+			t.Fatalf("Erin reads %+v before any membership, want nothing", got)
+		}
+		graces := documents(grace)
+
+		if got, want := w.as(ivan).succeed(t, "access", "group", "member", "add", financeStaff, erin), "added "+erin+" to group "+financeStaff+"\n"; got != want {
+			t.Errorf("stdout = %q, want %q", got, want)
+		}
+		if got := documents(erin); len(got) == 0 || !reflect.DeepEqual(got, graces) {
+			t.Errorf("Erin in Finance staff reads %+v, want what Grace, a member alone, reads: %+v", got, graces)
+		}
+		members := printed[web.Page[subject]](t, w.as(ivan).succeed(t, "access", "group", "member", "list", financeStaff, "--sort", "id"))
+		if want := []string{erin, onCall, grace}; members.Total == nil || *members.Total != len(want) || !slices.Equal(listedIDs(members.Items), want) {
+			t.Errorf("Finance staff's members = %+v, want %v", members, want)
+		}
+
+		const add = "warden access group member add: "
+		w.as(ivan).refused(t, add+"409 Conflict: "+access.ErrCycleRefused.Error(), "access", "group", "member", "add", onCall, staff)
+		w.as(ivan).refused(t, add+"409 Conflict: "+access.ErrGroupRefused.Error(), "access", "group", "member", "add", erin, grace)
+		w.as(ivan).refused(t, add+"409 Conflict: "+access.ErrMembershipExists.Error(), "access", "group", "member", "add", financeStaff, erin)
+
+		for _, caller := range []string{carol, bob} {
+			w.as(caller).refused(t, add+"403 Forbidden: "+mayNotManage, "access", "group", "member", "add", financeStaff, bob)
+			w.as(caller).refused(t, "warden access group member remove: 403 Forbidden: "+mayNotManage, "access", "group", "member", "remove", financeStaff, erin)
+			page := printed[web.Page[subject]](t, w.as(caller).succeed(t, "access", "group", "member", "list", financeStaff))
+			if len(page.Items) != 0 || page.Total == nil || *page.Total != 0 {
+				t.Errorf("the members as %s = %+v, want an empty page with a total of 0", caller, page)
+			}
+		}
+
+		if got, want := w.as(ivan).succeed(t, "access", "group", "member", "remove", financeStaff, erin), "removed "+erin+" from group "+financeStaff+"\n"; got != want {
+			t.Errorf("stdout = %q, want %q", got, want)
+		}
+		if got := documents(erin); len(got) != 0 {
+			t.Errorf("Erin reads %+v after the removal, want nothing", got)
+		}
+		w.as(ivan).refused(t, "warden access group member remove: 409 Conflict: "+access.ErrMembershipMissing.Error(), "access", "group", "member", "remove", financeStaff, erin)
+	})
 }

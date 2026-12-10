@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"uuid"
 
 	"github.com/standards-lab/go-cli-sdk"
 	"github.com/standards-lab/go-core/graph"
@@ -22,8 +23,11 @@ var kinds = []string{"human", "machine", "group"}
 // Commands builds the access command, whose subcommands each send one
 // request through client. The lists print the service's JSON, and the
 // creates print one line naming the kind and the ID the service gave the
-// subject. Only a caller who manages access service-wide may create a
-// subject; the service refuses any other with 403, and lists it no subject.
+// subject. The group member command's add and remove print one line naming
+// the member and the group, and its list prints the service's JSON. Only a
+// caller who manages access service-wide may create a subject or change a
+// membership; the service refuses any other with 403, and lists it no
+// subject and no member.
 func Commands(client *graph.Node[*api.Client]) []*cli.Command {
 	access := &cli.Command{Name: "access", Summary: "Manage who holds access: subjects and groups"}
 	subject := &cli.Command{Name: "subject", Summary: "Create and list people, machines, and groups"}
@@ -31,10 +35,17 @@ func Commands(client *graph.Node[*api.Client]) []*cli.Command {
 		subjectCreateCommand(client),
 		subjectListCommand(client),
 	)
-	group := &cli.Command{Name: "group", Summary: "Create and list groups"}
+	group := &cli.Command{Name: "group", Summary: "Create and list groups, and manage their members"}
+	member := &cli.Command{Name: "member", Summary: "List, add, and remove a group's members"}
+	member.Add(
+		memberListCommand(client),
+		memberAddCommand(client),
+		memberRemoveCommand(client),
+	)
 	group.Add(
 		groupCreateCommand(client),
 		groupListCommand(client),
+		member,
 	)
 	access.Add(subject, group)
 	return []*cli.Command{access}
@@ -150,4 +161,73 @@ func list(ctx context.Context, inv *cli.Invocation, client *graph.Node[*api.Clie
 		return err
 	}
 	return output.JSON(inv.Stdout, page)
+}
+
+func members(group uuid.UUID) string {
+	return subjects + "/" + group.String() + "/members"
+}
+
+func memberListCommand(client *graph.Node[*api.Client]) *cli.Command {
+	var (
+		flags input.ReadFlags
+		group uuid.UUID
+		query url.Values
+	)
+	cmd := &cli.Command{
+		Name:     "list",
+		Summary:  "List a group's direct members, one page at a time, with the total",
+		Synopsis: "<group>",
+		Args:     cli.ExactArgs(1),
+		Validate: func(inv *cli.Invocation) (err error) {
+			if group, err = input.ID("<group>", inv.Args[0]); err != nil {
+				return err
+			}
+			query, err = flags.Query(inv)
+			return err
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			page, err := inv.Get(client).Get(ctx, members(group), query)
+			if err != nil {
+				return err
+			}
+			return output.JSON(inv.Stdout, page)
+		},
+	}
+	flags.Bind(cmd)
+	return cmd.Use(client)
+}
+
+func memberAddCommand(client *graph.Node[*api.Client]) *cli.Command {
+	return memberChangeCommand(client, "add", "Make a person, a machine, or a group a member of a group", "added %[2]s to group %[1]s\n",
+		(*api.Client).Put)
+}
+
+func memberRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
+	return memberChangeCommand(client, "remove", "Remove a member from a group", "removed %[2]s from group %[1]s\n",
+		(*api.Client).Delete)
+}
+
+func memberChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string) error) *cli.Command {
+	var group, member uuid.UUID
+	cmd := &cli.Command{
+		Name:     name,
+		Summary:  summary,
+		Synopsis: "<group> <member>",
+		Args:     cli.ExactArgs(2),
+		Validate: func(inv *cli.Invocation) (err error) {
+			if group, err = input.ID("<group>", inv.Args[0]); err != nil {
+				return err
+			}
+			member, err = input.ID("<member>", inv.Args[1])
+			return err
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			if err := send(inv.Get(client), ctx, members(group)+"/"+member.String()); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintf(inv.Stdout, line, group, member)
+			return err
+		},
+	}
+	return cmd.Use(client)
 }

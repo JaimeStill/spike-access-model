@@ -74,6 +74,43 @@ func (m *Manager) Subjects(ctx context.Context, s sqlate.Session, caller uuid.UU
 	return list(ctx, s, m.store.subjectView, read, m.scope(caller))
 }
 
+// AddMembership makes a subject a member of a group, as
+// [Store.AddMembership] does. It needs caller to hold the management
+// capability service-wide, and refuses any other caller with [ErrRefused]
+// before it reads anything else; then it refuses what
+// [Store.AddMembership] refuses, in its order. Every refusal writes nothing
+// and leaves tx usable.
+func (m *Manager) AddMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, membership Membership) error {
+	if err := m.authorize(ctx, tx, caller); err != nil {
+		return err
+	}
+	return m.store.AddMembership(ctx, tx, membership)
+}
+
+// RemoveMembership removes a subject from a group, as
+// [Store.RemoveMembership] does. It needs caller to hold the management
+// capability service-wide, and refuses any other caller with [ErrRefused]
+// before it reads anything else; then a membership the group does not
+// have is [ErrMembershipMissing]. Either refusal writes nothing and leaves
+// tx usable.
+func (m *Manager) RemoveMembership(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, membership Membership) error {
+	if err := m.authorize(ctx, tx, caller); err != nil {
+		return err
+	}
+	return m.store.RemoveMembership(ctx, tx, membership)
+}
+
+// Members returns one page of group's direct members, with the total, when
+// caller holds the management capability service-wide, and an empty page
+// with a total of 0 otherwise. A group that does not exist, or a subject
+// that is not a group, has no members, so its page is empty too. The
+// fields and the refused reads are those of [Manager.Subjects].
+func (m *Manager) Members(ctx context.Context, s sqlate.Session, caller, group uuid.UUID, read Read) (query.Collection[Subject], error) {
+	args := m.scope(caller)
+	args["group_id"] = group.String()
+	return list(ctx, s, m.store.memberView, read, args)
+}
+
 func (m *Manager) authorize(ctx context.Context, s sqlate.Session, caller uuid.UUID) error {
 	manages, err := m.store.manages.One(ctx, s, m.scope(caller))
 	switch {

@@ -14,8 +14,10 @@
 //   - [ServiceResource]: the ID of the service resource, which stands for
 //     the whole service.
 //   - [Manager], built by [NewManager] over a Store and the management
-//     capability's name: the management commands, [Manager.CreateSubject],
-//     and lists, [Manager.Subjects], each authorized by the scope pattern.
+//     capability's name: the management commands,
+//     [Manager.CreateSubject], [Manager.AddMembership], and
+//     [Manager.RemoveMembership], and lists, [Manager.Subjects] and
+//     [Manager.Members], each authorized by the scope pattern.
 //   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],

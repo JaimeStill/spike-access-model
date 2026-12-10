@@ -52,6 +52,7 @@ type Store struct {
 	addResourceLabel   query.Statement
 	manages            query.Rows[bool]
 	subjectView        query.Projection[Subject]
+	memberView         query.Projection[Subject]
 }
 
 type grantState struct {
@@ -124,6 +125,7 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		addResourceLabel:   stmts.Statement("add_resource_label"),
 		manages:            stmts.Statement("manages").Scan(query.Scalar[bool]),
 		subjectView:        stmts.Statement("subject_view").Project(scanSubject),
+		memberView:         stmts.Statement("member_view").Project(scanSubject),
 	}
 }
 
@@ -131,7 +133,7 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 // each read model's declared fields against its columns, and joins the
 // failures, each naming its statement.
 func (s *Store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return query.Verify(ctx, sess, s.stmts, s.subjectView)
+	return query.Verify(ctx, sess, s.stmts, s.subjectView, s.memberView)
 }
 
 // AddSubject adds a subject, and a group's pair with itself in the group
