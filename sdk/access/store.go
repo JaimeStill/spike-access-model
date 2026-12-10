@@ -13,21 +13,26 @@ import (
 //go:embed statements/*.sql
 var statementFiles embed.FS
 
-// Store adds subjects, resources, grants, label sets, labels, and the
-// labels subjects hold and resources include, and adds and removes
-// memberships, keeping the group closure current in either [Form]. It
-// checks no authority: the caller decides who may add what. It holds no
+// Store adds subjects, resources, label sets, labels, and the labels
+// resources include, adds and removes grants, memberships, and the labels
+// subjects hold, and keeps the group closure current in either [Form]. It
+// checks no authority: the caller decides who may change what. It holds no
 // session; each method runs in the transaction it is given, so its rows
 // commit or roll back with the caller's own. A refusal the database raises
-// aborts that transaction; [ErrCycleRefused], and the label methods'
-// refusals, which their checks find before any write, leave it usable.
+// aborts that transaction: [Store.AddSubject]'s and [Store.AddResource]'s,
+// and a row another transaction changes between a check and its write.
+// Every other method checks before it writes, and its refusals leave the
+// transaction usable.
 type Store struct {
 	stmts              *query.Statements
 	addSubject         query.Statement
 	addGroupClosure    query.Statement
 	addResource        query.Statement
 	addAncestors       query.Statement
+	grantState         query.Rows[grantState]
 	addGrant           query.Statement
+	removeGrant        query.Statement
+	membershipState    query.Rows[membershipState]
 	addMembership      query.Statement
 	removeMembership   query.Statement
 	lockNesting        query.Statement
@@ -41,8 +46,22 @@ type Store struct {
 	addLabel           query.Statement
 	subjectLabelState  query.Rows[subjectLabelState]
 	addSubjectLabel    query.Statement
+	removeSubjectLabel query.Statement
 	resourceLabelState query.Rows[resourceLabelState]
 	addResourceLabel   query.Statement
+}
+
+type grantState struct {
+	SubjectKnown  bool `db:"subject_known"`
+	RoleKnown     bool `db:"role_known"`
+	ResourceKnown bool `db:"resource_known"`
+	Granted       bool `db:"granted"`
+}
+
+type membershipState struct {
+	GroupKnown  bool `db:"group_known"`
+	MemberKnown bool `db:"member_known"`
+	Joined      bool `db:"joined"`
 }
 
 type labelState struct {
@@ -79,7 +98,10 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		addGroupClosure:    stmts.Statement("add_group_closure"),
 		addResource:        stmts.Statement("add_resource"),
 		addAncestors:       stmts.Statement("add_ancestors"),
+		grantState:         stmts.Statement("grant_state").Scan(query.Scanner[grantState]()),
 		addGrant:           stmts.Statement("add_grant"),
+		removeGrant:        stmts.Statement("remove_grant"),
+		membershipState:    stmts.Statement("membership_state").Scan(query.Scanner[membershipState]()),
 		addMembership:      stmts.Statement("add_membership"),
 		removeMembership:   stmts.Statement("remove_membership"),
 		lockNesting:        stmts.Statement("lock_nesting"),
@@ -93,6 +115,7 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		addLabel:           stmts.Statement("add_label"),
 		subjectLabelState:  stmts.Statement("subject_label_state").Scan(query.Scanner[subjectLabelState]()),
 		addSubjectLabel:    stmts.Statement("add_subject_label"),
+		removeSubjectLabel: stmts.Statement("remove_subject_label"),
 		resourceLabelState: stmts.Statement("resource_label_state").Scan(query.Scanner[resourceLabelState]()),
 		addResourceLabel:   stmts.Statement("add_resource_label"),
 	}
@@ -138,42 +161,91 @@ func (s *Store) AddResource(ctx context.Context, tx *sqlate.Tx, resource Resourc
 	return classify(err)
 }
 
-// AddGrant adds a grant; one that already exists is left as it is, with no
-// error. A subject, role, or resource that does not exist is
-// [ErrSubjectMissing], [ErrRoleMissing], or [ErrResourceMissing].
+// AddGrant adds a grant. It validates before it writes, the references
+// first: a subject that does not exist is [ErrSubjectMissing], then a role
+// that does not exist is [ErrRoleMissing], then a resource that does not
+// exist is [ErrResourceMissing], and then a grant the subject already
+// holds is [ErrGrantExists]; each refusal writes nothing and leaves the
+// transaction usable. A row another transaction changes between the check
+// and the write is refused by the database, which aborts the transaction.
 func (s *Store) AddGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error {
-	_, err := s.addGrant.Exec(ctx, tx, query.Args{
-		"subject_id":  grant.SubjectID.String(),
-		"role":        grant.Role,
-		"resource_id": nullable(grant.ResourceID),
-	})
+	args := grantArgs(grant)
+	state, err := s.grantState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.SubjectKnown:
+		return ErrSubjectMissing
+	case !state.RoleKnown:
+		return ErrRoleMissing
+	case !state.ResourceKnown:
+		return ErrResourceMissing
+	case state.Granted:
+		return ErrGrantExists
+	}
+	_, err = s.addGrant.Exec(ctx, tx, args)
 	return classify(err)
 }
 
+// RemoveGrant removes a grant: the subject, and every member it holds for
+// at any depth, stops holding what the grant gives from the next statement
+// that reads it. A grant the subject does not hold, whether or not what it
+// names exists, is [ErrGrantMissing], found before any write; the refusal
+// leaves the transaction usable.
+func (s *Store) RemoveGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error {
+	args := grantArgs(grant)
+	state, err := s.grantState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.Granted:
+		return ErrGrantMissing
+	}
+	removed, err := s.removeGrant.Exec(ctx, tx, args)
+	if err == nil && removed == 0 {
+		return ErrGrantMissing
+	}
+	return err
+}
+
 // AddMembership makes a subject, a person, a machine, or another group, a
-// member of a group; a membership that already exists is left as it is,
-// with no error. A group that does not exist or is not a [Group] is
-// [ErrGroupRefused], a member that does not exist is [ErrSubjectMissing],
-// and a membership that would make a group contain itself, directly or
-// through other groups, is [ErrCycleRefused]; a refusal writes nothing. The
-// member, and every member it holds for at any depth, holds the group's
-// grants from the next statement that reads them. The cycle check walks the
-// memberships in the [Recursive] form and reads the group closure in the
-// [Closure] form. A new nesting of a group adds its pairs to the closure, in
-// a statement after the membership's; a person or a machine writes the
-// membership alone.
+// member of a group. It validates before it writes: a group that does not
+// exist or is not a [Group] is [ErrGroupRefused], then a member that does
+// not exist is [ErrSubjectMissing], then a membership the group already
+// has is [ErrMembershipExists], and then a membership that would make a
+// group contain itself, directly or through other groups, is
+// [ErrCycleRefused]; each refusal writes nothing and leaves the
+// transaction usable. The member, and every member it holds for at any
+// depth, holds the group's grants from the next statement that reads them.
+// The cycle check walks the memberships in the [Recursive] form and reads
+// the group closure in the [Closure] form. A new nesting of a group adds
+// its pairs to the closure, in a statement after the membership's; a
+// person or a machine writes the membership alone.
 //
 // A change whose member is a group waits for every other such change in
 // flight, so two concurrent changes can't together form a cycle; one whose
-// member is a person or a machine waits for none. It relies on the
-// transaction's isolation level being READ COMMITTED, PostgreSQL's default,
-// so that the cycle check reads what the change before it committed.
+// member is a person or a machine waits for none, and a membership another
+// transaction adds between its check and its write is refused by the
+// database, which aborts the transaction. It relies on the transaction's
+// isolation level being READ COMMITTED, PostgreSQL's default, so that the
+// checks read what the change before it committed.
 func (s *Store) AddMembership(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
 	nesting, err := s.lock(ctx, tx, membership)
 	if err != nil {
 		return err
 	}
 	args := membershipArgs(membership)
+	state, err := s.membershipState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.GroupKnown:
+		return ErrGroupRefused
+	case !state.MemberKnown:
+		return ErrSubjectMissing
+	case state.Joined:
+		return ErrMembershipExists
+	}
 	cycle, err := s.closesCycle.One(ctx, tx, args)
 	if err != nil {
 		return err
@@ -181,33 +253,45 @@ func (s *Store) AddMembership(ctx context.Context, tx *sqlate.Tx, membership Mem
 	if cycle {
 		return ErrCycleRefused
 	}
-	added, err := s.addMembership.Exec(ctx, tx, args)
-	if err != nil || !nesting || added == 0 {
+	if _, err := s.addMembership.Exec(ctx, tx, args); err != nil || !nesting {
 		return classify(err)
 	}
 	_, err = s.linkNesting.Exec(ctx, tx, args)
 	return err
 }
 
-// RemoveMembership removes a subject from a group; a membership that does
-// not exist changes nothing, with no error. The member, and every member it
-// holds for at any depth, stops holding the group's grants from the next
-// statement that reads them. A change whose member is a group waits for
-// every other such change in flight, as [Store.AddMembership] does, and
-// relies on READ COMMITTED as it does. A removed nesting of a group
-// recomputes, in statements after the membership's, the closure pairs it
-// may have formed from the memberships that remain, so a group another path
-// still reaches stays a container; a person or a machine removes the
-// membership alone.
+// RemoveMembership removes a subject from a group. A membership the group
+// does not have, whether or not the group and the member exist, is
+// [ErrMembershipMissing], found before any write; the refusal leaves the
+// transaction usable. The member, and every member it holds for at any
+// depth, stops holding the group's grants from the next statement that
+// reads them. A change whose member is a group waits for every other such
+// change in flight, as [Store.AddMembership] does, and relies on READ
+// COMMITTED as it does. A removed nesting of a group recomputes, in
+// statements after the membership's, the closure pairs it may have formed
+// from the memberships that remain, so a group another path still reaches
+// stays a container; a person or a machine removes the membership alone.
 func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership Membership) error {
 	nesting, err := s.lock(ctx, tx, membership)
 	if err != nil {
 		return err
 	}
 	args := membershipArgs(membership)
+	state, err := s.membershipState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.Joined:
+		return ErrMembershipMissing
+	}
 	removed, err := s.removeMembership.Exec(ctx, tx, args)
-	if err != nil || !nesting || removed == 0 {
-		return classify(err)
+	switch {
+	case err != nil:
+		return err
+	case removed == 0:
+		return ErrMembershipMissing
+	case !nesting:
+		return nil
 	}
 	if _, err := s.unlinkNesting.Exec(ctx, tx, args); err != nil {
 		return err
@@ -285,6 +369,28 @@ func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label Subjec
 	return classify(err)
 }
 
+// RemoveSubjectLabel takes a label from a person, a machine, or a group.
+// From the next statement that reads it, the subject stops holding the
+// label, and every member it holds for at any depth stops holding it
+// through the subject. A label the subject does not hold, whether or not the subject and the
+// label exist, is [ErrSubjectLabelMissing], found before any write; the
+// refusal leaves the transaction usable.
+func (s *Store) RemoveSubjectLabel(ctx context.Context, tx *sqlate.Tx, label SubjectLabel) error {
+	args := query.Args{"subject_id": label.SubjectID.String(), "label": label.Label}
+	state, err := s.subjectLabelState.One(ctx, tx, args)
+	switch {
+	case err != nil:
+		return err
+	case !state.Held:
+		return ErrSubjectLabelMissing
+	}
+	removed, err := s.removeSubjectLabel.Exec(ctx, tx, args)
+	if err == nil && removed == 0 {
+		return ErrSubjectLabelMissing
+	}
+	return err
+}
+
 // AddResourceLabel puts a label on a resource. From the next statement
 // that reads it, the scope pattern selects the resource only for a subject
 // that passes the label's set, and selects what lies beneath the resource
@@ -315,6 +421,14 @@ func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label Resou
 func (s *Store) lock(ctx context.Context, tx *sqlate.Tx, membership Membership) (bool, error) {
 	locked, err := s.lockNesting.Exec(ctx, tx, query.Args{"member_id": membership.MemberID.String()})
 	return locked > 0, err
+}
+
+func grantArgs(g Grant) query.Args {
+	return query.Args{
+		"subject_id":  g.SubjectID.String(),
+		"role":        g.Role,
+		"resource_id": nullable(g.ResourceID),
+	}
 }
 
 func membershipArgs(m Membership) query.Args {

@@ -62,6 +62,24 @@ var (
 	// ErrResourceLabelExists reports a label put on a resource that
 	// already includes it.
 	ErrResourceLabelExists = errors.New("the resource already includes the label")
+
+	// ErrGrantExists reports a grant the subject already holds.
+	ErrGrantExists = errors.New("the subject already holds the grant")
+
+	// ErrGrantMissing reports the removal of a grant the subject does not
+	// hold.
+	ErrGrantMissing = errors.New("the subject does not hold the grant")
+
+	// ErrMembershipExists reports a membership a group already has.
+	ErrMembershipExists = errors.New("the subject is already a member of the group")
+
+	// ErrMembershipMissing reports the removal of a membership a group
+	// does not have.
+	ErrMembershipMissing = errors.New("the subject is not a member of the group")
+
+	// ErrSubjectLabelMissing reports the removal of a label the subject
+	// does not hold.
+	ErrSubjectLabelMissing = errors.New("the subject does not hold the label")
 )
 
 var refusals = map[string]error{
@@ -71,9 +89,11 @@ var refusals = map[string]error{
 	"access_uq_resource_parent":          ErrResourceExists,
 	"access_fk_resource_parent":          ErrParentRefused,
 	"access_cc_resource_parent_not_self": ErrParentRefused,
+	"access_uq_grant":                    ErrGrantExists,
 	"access_fk_grant_subject":            ErrSubjectMissing,
 	"access_fk_grant_role":               ErrRoleMissing,
 	"access_fk_grant_resource":           ErrResourceMissing,
+	"access_pk_membership":               ErrMembershipExists,
 	"access_fk_membership_group":         ErrGroupRefused,
 	"access_fk_membership_member":        ErrSubjectMissing,
 	"access_pk_label_set":                ErrLabelSetExists,

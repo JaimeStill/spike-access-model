@@ -83,10 +83,10 @@ func scriptDemo(rec *sqltest.Recorder, grants bool) {
 	}
 	for _, nesting := range []bool{true, true, true, true, false, false, false} {
 		if nesting {
-			rec.Queue(absent, wrote, scalar(false), wrote, wrote)
+			rec.Queue(absent, wrote, checked("joined", "group_known", "member_known"), scalar(false), wrote, wrote)
 			continue
 		}
-		rec.Queue(absent, sqltest.Response{}, scalar(false), wrote)
+		rec.Queue(absent, sqltest.Response{}, checked("joined", "group_known", "member_known"), scalar(false), wrote)
 	}
 	if !grants {
 		return
@@ -104,7 +104,7 @@ func scriptDemo(rec *sqltest.Recorder, grants bool) {
 		rec.Queue(absent, checked("included", "resource_known", "label_known"), wrote)
 	}
 	for range demoGrants {
-		rec.Queue(absent, wrote)
+		rec.Queue(absent, checked("granted", "subject_known", "role_known", "resource_known"), wrote)
 	}
 }
 

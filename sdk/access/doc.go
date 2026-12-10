@@ -14,9 +14,10 @@
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
 //     [Store.AddMembership], [Store.AddLabelSet], [Store.AddLabel],
-//     [Store.AddSubjectLabel], and [Store.AddResourceLabel], removes a
-//     membership with [Store.RemoveMembership], and checks its statements
-//     against the live schema with [Store.Verify].
+//     [Store.AddSubjectLabel], and [Store.AddResourceLabel], removes them
+//     with [Store.RemoveGrant], [Store.RemoveMembership], and
+//     [Store.RemoveSubjectLabel], and checks its statements against the
+//     live schema with [Store.Verify].
 //   - [Subject], with its [Kind], [Human], [Machine], or [Group]: who holds
 //     grants.
 //   - [Resource]: what a grant applies to.
@@ -31,6 +32,11 @@
 //   - [ErrLabelSetExists] and [ErrLabelExists]: a name already in use.
 //   - [ErrSubjectLabelExists] and [ErrResourceLabelExists]: a label the
 //     subject already holds or the resource already includes.
+//   - [ErrGrantExists] and [ErrMembershipExists]: a grant the subject
+//     already holds, or a membership the group already has.
+//   - [ErrGrantMissing], [ErrMembershipMissing], and
+//     [ErrSubjectLabelMissing]: the removal of a grant, a membership, or a
+//     subject's label that isn't there.
 //   - [ErrParentRefused]: a parent that can't contain the resource.
 //   - [ErrGroupRefused]: a membership in what isn't a group.
 //   - [ErrCycleRefused]: a membership that would make a group contain

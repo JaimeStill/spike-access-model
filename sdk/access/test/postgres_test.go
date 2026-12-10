@@ -3,6 +3,7 @@
 package access_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"maps"
@@ -365,24 +366,47 @@ func TestRemoveMembership_TakesTheGroupsGrantsAway(t *testing.T) {
 	}
 }
 
-func TestMemberships_TheSameChangeTwiceIsOne(t *testing.T) {
+func TestMemberships_RefuseADuplicateOrAnAbsentOneAndLeaveTheTransactionUsable(t *testing.T) {
 	eachForm(t, func(t *testing.T, form access.Form) {
 		w := emptyIn(t, form)
-		group, member, stranger := w.subject(t, access.Group), w.subject(t, access.Human), w.subject(t, access.Machine)
-		w.join(t, group, member, member)
-		w.join(t, group, member)
-		if n := w.count(t, "access_membership"); n != 1 {
-			t.Fatalf("memberships after adding one three times = %d, want 1", n)
+		outer, inner, stranger := w.subject(t, access.Group), w.subject(t, access.Group), w.subject(t, access.Group)
+		person, machine := w.subject(t, access.Human), w.subject(t, access.Machine)
+		w.join(t, inner, person)
+		w.join(t, outer, inner)
+		closure := groupClosure(t, w.db)
+		refusals := map[string]struct {
+			change     func(context.Context, *sqlate.Tx, access.Membership) error
+			membership access.Membership
+			want       error
+		}{
+			"a person already a member":          {w.store.AddMembership, access.Membership{GroupID: inner, MemberID: person}, access.ErrMembershipExists},
+			"a group already nested":             {w.store.AddMembership, access.Membership{GroupID: outer, MemberID: inner}, access.ErrMembershipExists},
+			"a person who isn't a member":        {w.store.RemoveMembership, access.Membership{GroupID: outer, MemberID: person}, access.ErrMembershipMissing},
+			"a machine who isn't a member":       {w.store.RemoveMembership, access.Membership{GroupID: inner, MemberID: machine}, access.ErrMembershipMissing},
+			"a group that isn't nested":          {w.store.RemoveMembership, access.Membership{GroupID: inner, MemberID: stranger}, access.ErrMembershipMissing},
+			"a nesting the other way round":      {w.store.RemoveMembership, access.Membership{GroupID: inner, MemberID: outer}, access.ErrMembershipMissing},
+			"a member of a group that isn't one": {w.store.RemoveMembership, access.Membership{GroupID: uuid.New(), MemberID: person}, access.ErrMembershipMissing},
+			"a member that doesn't exist":        {w.store.RemoveMembership, access.Membership{GroupID: inner, MemberID: uuid.New()}, access.ErrMembershipMissing},
 		}
-		w.leave(t, group, stranger)
-		w.leave(t, uuid.New(), member)
-		if n := w.count(t, "access_membership"); n != 1 {
-			t.Errorf("memberships after removing absent ones = %d, want 1", n)
+		for name, tc := range refusals {
+			t.Run(name, func(t *testing.T) {
+				after := w.subject(t, access.Human)
+				err := w.run(t, func(tx *sqlate.Tx) error {
+					if err := tc.change(t.Context(), tx, tc.membership); !errors.Is(err, tc.want) {
+						t.Errorf("error = %v, want %v", err, tc.want)
+					}
+					return w.store.AddMembership(t.Context(), tx, access.Membership{GroupID: stranger, MemberID: after})
+				})
+				if err != nil {
+					t.Errorf("the statement after the refusal: %v", err)
+				}
+			})
 		}
-		w.leave(t, group, member)
-		w.leave(t, group, member)
-		if n := w.count(t, "access_membership"); n != 0 {
-			t.Errorf("memberships after removing it twice = %d, want none", n)
+		if n := w.count(t, "access_membership"); n != 2+len(refusals) {
+			t.Errorf("memberships = %d, want the two first and one after each refusal, %d", n, 2+len(refusals))
+		}
+		if got := groupClosure(t, w.db); !maps.Equal(got, closure) {
+			t.Errorf("group closure = %v, want it as it was, %v", got, closure)
 		}
 	})
 }
@@ -607,21 +631,72 @@ func TestAddSubject_Refusals(t *testing.T) {
 	}
 }
 
-func TestAddGrant_TheSameGrantTwiceLeavesOne(t *testing.T) {
+func TestGrants_RefuseADuplicateOrAnAbsentOneAndLeaveTheTransactionUsable(t *testing.T) {
 	w := filled(t)
-	subject := w.subject(t, access.Human)
-	for i, grant := range []access.Grant{
-		{SubjectID: subject, Role: "reader"},
-		{SubjectID: subject, Role: "reader", ResourceID: w.id(t, "atlas")},
-		{SubjectID: subject, Role: "curator", ResourceID: w.id(t, "atlas")},
-	} {
-		for range 2 {
-			w.must(t, func(tx *sqlate.Tx) error { return w.store.AddGrant(t.Context(), tx, grant) })
-		}
-		if n := w.count(t, "access_grant"); n != i+1 {
-			t.Errorf("grants after adding %+v twice = %d, want %d", grant, n, i+1)
-		}
+	subject, other := w.subject(t, access.Human, held{"reader", everywhere}, held{"reader", "atlas"}), w.subject(t, access.Group)
+	atlas, unknown := w.id(t, "atlas"), uuid.New()
+	refusals := map[string]struct {
+		change func(context.Context, *sqlate.Tx, access.Grant) error
+		grant  access.Grant
+		want   error
+	}{
+		"a service-wide grant the subject holds":           {w.store.AddGrant, access.Grant{SubjectID: subject, Role: "reader"}, access.ErrGrantExists},
+		"a grant the subject holds on a resource":          {w.store.AddGrant, access.Grant{SubjectID: subject, Role: "reader", ResourceID: atlas}, access.ErrGrantExists},
+		"a subject that doesn't exist":                     {w.store.AddGrant, access.Grant{SubjectID: unknown, Role: "reader"}, access.ErrSubjectMissing},
+		"a role that doesn't exist":                        {w.store.AddGrant, access.Grant{SubjectID: subject, Role: "owner"}, access.ErrRoleMissing},
+		"a resource that doesn't exist":                    {w.store.AddGrant, access.Grant{SubjectID: subject, Role: "reader", ResourceID: &unknown}, access.ErrResourceMissing},
+		"the removal of a service-wide grant not held":     {w.store.RemoveGrant, access.Grant{SubjectID: other, Role: "reader"}, access.ErrGrantMissing},
+		"the removal of a grant held elsewhere":            {w.store.RemoveGrant, access.Grant{SubjectID: subject, Role: "reader", ResourceID: w.id(t, "codex")}, access.ErrGrantMissing},
+		"the removal of a grant of another role":           {w.store.RemoveGrant, access.Grant{SubjectID: subject, Role: "curator"}, access.ErrGrantMissing},
+		"the removal of a grant naming what doesn't exist": {w.store.RemoveGrant, access.Grant{SubjectID: unknown, Role: "owner", ResourceID: &unknown}, access.ErrGrantMissing},
 	}
+	for name, tc := range refusals {
+		t.Run(name, func(t *testing.T) {
+			err := w.run(t, func(tx *sqlate.Tx) error {
+				if err := tc.change(t.Context(), tx, tc.grant); !errors.Is(err, tc.want) {
+					t.Errorf("error = %v, want %v", err, tc.want)
+				}
+				return w.store.AddSubject(t.Context(), tx, access.Subject{ID: uuid.New(), Kind: access.Human})
+			})
+			if err != nil {
+				t.Errorf("the statement after the refusal: %v", err)
+			}
+		})
+	}
+	if n := w.count(t, "access_grant"); n != 2 {
+		t.Errorf("grants = %d, want the first two", n)
+	}
+	if n := w.count(t, "access_subject"); n != 2+len(refusals) {
+		t.Errorf("subjects = %d, want the two first and one after each refusal, %d", n, 2+len(refusals))
+	}
+}
+
+func TestRemoveGrant_TakesWhatItGaveAway(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := filledIn(t, form)
+		group := w.subject(t, access.Group, held{"reader", "east shelf"}, held{"curator", "ledger"})
+		member := w.subject(t, access.Human, held{"reader", everywhere})
+		w.join(t, group, member)
+		remove := func(grant access.Grant) {
+			t.Helper()
+			w.must(t, func(tx *sqlate.Tx) error { return w.store.RemoveGrant(t.Context(), tx, grant) })
+		}
+
+		remove(access.Grant{SubjectID: member, Role: "reader"})
+		if got, want := w.names(t, w.sess, "in_scope", scope(member, read)), sorted("east shelf", "atlas", "bestiary", "ledger"); !slices.Equal(got, want) {
+			t.Errorf("in scope after the service-wide grant goes = %q, want the group's alone, %q", got, want)
+		}
+		remove(access.Grant{SubjectID: group, Role: "reader", ResourceID: w.id(t, "east shelf")})
+		if got := w.names(t, w.sess, "in_scope", scope(member, read)); !slices.Equal(got, []string{"ledger"}) {
+			t.Errorf("in scope of the member after the group's grant goes = %q, want the group's other grant's alone", got)
+		}
+		if got := w.names(t, w.sess, "in_scope", scope(member, retitle)); !slices.Equal(got, []string{"ledger"}) {
+			t.Errorf("retitle in scope of the member = %q, want the group's other grant's", got)
+		}
+		if n := w.count(t, "access_grant"); n != 1 {
+			t.Errorf("grants = %d, want the one left", n)
+		}
+	})
 }
 
 func TestAddGrant_Refusals(t *testing.T) {

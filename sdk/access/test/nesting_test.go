@@ -154,7 +154,7 @@ func TestAddMembership_RefusesACycleAndWritesNothing(t *testing.T) {
 			"between groups that hold it":            {access.Membership{GroupID: b, MemberID: c}, access.ErrCycleRefused},
 			"a person as its own group":              {access.Membership{GroupID: person, MemberID: person}, access.ErrGroupRefused},
 			"a second path to the same group":        {access.Membership{GroupID: d, MemberID: a}, nil},
-			"a nesting that already exists":          {access.Membership{GroupID: b, MemberID: a}, nil},
+			"a nesting that already exists":          {access.Membership{GroupID: b, MemberID: a}, access.ErrMembershipExists},
 		} {
 			t.Run(name, func(t *testing.T) {
 				var refused error
@@ -370,7 +370,9 @@ func TestScope_MatchesAModelThroughRandomMembershipChanges(t *testing.T) {
 				if on == everywhere && rng.IntN(3) > 0 {
 					on = targets[rng.IntN(len(targets)-1)]
 				}
-				grants = append(grants, held{roles[rng.IntN(len(roles))], on})
+				if grant := (held{roles[rng.IntN(len(roles))], on}); !slices.Contains(grants, grant) {
+					grants = append(grants, grant)
+				}
 			}
 			ids = append(ids, w.subject(t, kind, grants...))
 			m.kinds = append(m.kinds, kind)
@@ -385,7 +387,7 @@ func TestScope_MatchesAModelThroughRandomMembershipChanges(t *testing.T) {
 		version := w.stmts.Statement("version").Scan(query.Scalar[int64])
 		guard := w.stmts.Statement("retitle").Guarded(w.stmts.Statement("version"), "version")
 
-		refused, removedNestings, mostHolders := 0, 0, 0
+		refused, duplicates, removedNestings, mostHolders := 0, 0, 0, 0
 		for step := range 250 {
 			existing := slices.SortedFunc(maps.Keys(m.edges), func(x, y [2]int) int {
 				if x[0] != y[0] {
@@ -411,6 +413,10 @@ func TestScope_MatchesAModelThroughRandomMembershipChanges(t *testing.T) {
 				if m.kinds[edge[1]] == access.Group {
 					removedNestings++
 				}
+			case m.edges[edge]:
+				err = w.run(t, func(tx *sqlate.Tx) error { return w.store.AddMembership(t.Context(), tx, membership) })
+				want = access.ErrMembershipExists
+				duplicates++
 			case m.containers(edge[0])[edge[1]]:
 				err = w.run(t, func(tx *sqlate.Tx) error { return w.store.AddMembership(t.Context(), tx, membership) })
 				want = access.ErrCycleRefused
@@ -453,8 +459,8 @@ func TestScope_MatchesAModelThroughRandomMembershipChanges(t *testing.T) {
 				t.Fatalf("step %d: subject %d retitling %s = %v, want it retitled %t", step, subject, title, err, retitled)
 			}
 		}
-		if refused == 0 || removedNestings == 0 || mostHolders < 3 {
-			t.Errorf("the sequence refused %d cycles, removed %d nestings, and put a subject in at most %d groups; want each, and 3 groups", refused, removedNestings, mostHolders)
+		if refused == 0 || duplicates == 0 || removedNestings == 0 || mostHolders < 3 {
+			t.Errorf("the sequence refused %d cycles and %d duplicates, removed %d nestings, and put a subject in at most %d groups; want each, and 3 groups", refused, duplicates, removedNestings, mostHolders)
 		}
 	})
 }
