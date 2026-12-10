@@ -284,7 +284,7 @@ func TestDemo_ACursorContinuesUnderItsSendersScope(t *testing.T) {
 		"Carol, who it was issued to": {carol, demoDocuments[1:5], new(5)},
 		"Alice":                       {alice, demoDocuments[1:4], new(3)},
 		"the Finance reporter":        {reporter, demoDocuments[4:5], new(1)},
-		"Erin":                        {erin, []titled{}, nil},
+		"Erin":                        {erin, []titled{}, new(0)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := printed[web.Page[titled]](t, w.as(tc.caller).succeed(t, append(slices.Clone(list), "--cursor", first.Next)...))

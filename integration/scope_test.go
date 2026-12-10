@@ -244,8 +244,8 @@ func TestReads_ACursorContinuesUnderItsSendersScope(t *testing.T) {
 		"one who reads other rows":     {sales, elsewhere, []string{"runbook"}, new(2)},
 		"one who reads more":           {sales, everything, []string{"handbook", "leads", "pipeline", "runbook"}, new(6)},
 		"one who reads less":           {everything, sales, []string{"forecast", "leads", "pipeline"}, new(3)},
-		"one who reads nothing":        {everything, nothing, []string{}, nil},
-		"an ID with no subject at all": {sales, as(uuid.New().String()), []string{}, nil},
+		"one who reads nothing":        {everything, nothing, []string{}, new(0)},
+		"an ID with no subject at all": {sales, as(uuid.New().String()), []string{}, new(0)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			const list = "/api/documents?sort=title"
