@@ -49,7 +49,7 @@ var (
 // may create a label set or a label or change a subject's labels; the
 // service refuses any other with 403, and lists it none.
 func Commands(client *graph.Node[*api.Client]) []*cli.Command {
-	access := &cli.Command{Name: "access", Summary: "Manage who holds access: subjects and groups"}
+	access := &cli.Command{Name: "access", Summary: "Manage subjects, groups, grants, label sets, and labels"}
 	subject := &cli.Command{Name: "subject", Summary: "Create and list people, machines, and groups"}
 	held := &cli.Command{Name: "label", Summary: "List, add, and remove the labels a subject holds directly"}
 	held.Add(
@@ -163,7 +163,7 @@ func subjectListCommand(client *graph.Node[*api.Client]) *cli.Command {
 			return nil
 		},
 		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			return list(ctx, inv, client, query)
+			return list(ctx, inv, client, subjects, query)
 		},
 	}
 	flags.Bind(cmd)
@@ -191,15 +191,15 @@ func groupListCommand(client *graph.Node[*api.Client]) *cli.Command {
 			return nil
 		},
 		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			return list(ctx, inv, client, query)
+			return list(ctx, inv, client, subjects, query)
 		},
 	}
 	flags.Bind(cmd)
 	return cmd.Use(client)
 }
 
-func list(ctx context.Context, inv *cli.Invocation, client *graph.Node[*api.Client], query url.Values) error {
-	page, err := inv.Get(client).Get(ctx, subjects, query)
+func list(ctx context.Context, inv *cli.Invocation, client *graph.Node[*api.Client], path string, query url.Values) error {
+	page, err := inv.Get(client).Get(ctx, path, query)
 	if err != nil {
 		return err
 	}
@@ -211,33 +211,7 @@ func members(group uuid.UUID) string {
 }
 
 func memberListCommand(client *graph.Node[*api.Client]) *cli.Command {
-	var (
-		flags input.ReadFlags
-		group uuid.UUID
-		query url.Values
-	)
-	cmd := &cli.Command{
-		Name:     "list",
-		Summary:  "List a group's direct members, one page at a time, with the total",
-		Synopsis: "<group>",
-		Args:     cli.ExactArgs(1),
-		Validate: func(inv *cli.Invocation) (err error) {
-			if group, err = input.ID("<group>", inv.Args[0]); err != nil {
-				return err
-			}
-			query, err = flags.Query(inv)
-			return err
-		},
-		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			page, err := inv.Get(client).Get(ctx, members(group), query)
-			if err != nil {
-				return err
-			}
-			return output.JSON(inv.Stdout, page)
-		},
-	}
-	flags.Bind(cmd)
-	return cmd.Use(client)
+	return subjectReadCommand(client, "<group>", "List a group's direct members, one page at a time, with the total", members)
 }
 
 func memberAddCommand(client *graph.Node[*api.Client]) *cli.Command {
@@ -277,12 +251,12 @@ func memberChangeCommand(client *graph.Node[*api.Client], name, summary, line st
 
 func grantAddCommand(client *graph.Node[*api.Client]) *cli.Command {
 	return grantChangeCommand(client, "add", "Grant a role to a person, a machine, or a group, on a resource or service-wide",
-		"granted %q to %s", (*api.Client).Put)
+		"granted %q to %s %s\n", (*api.Client).Put)
 }
 
 func grantRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
 	return grantChangeCommand(client, "remove", "Take back a role granted to a subject, on a resource or service-wide",
-		"revoked %q from %s", (*api.Client).Delete)
+		"revoked %q from %s %s\n", (*api.Client).Delete)
 }
 
 func grantChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string, url.Values) error) *cli.Command {
@@ -322,7 +296,7 @@ func grantChangeCommand(client *graph.Node[*api.Client], name, summary, line str
 			if err := send(inv.Get(client), ctx, grants+"/"+subject.String()+"/"+url.PathEscape(role), query); err != nil {
 				return err
 			}
-			_, err := fmt.Fprintf(inv.Stdout, line+" %s\n", role, subject, where)
+			_, err := fmt.Fprintf(inv.Stdout, line, role, subject, where)
 			return err
 		},
 	}
@@ -420,11 +394,7 @@ func labelListCommand(client *graph.Node[*api.Client]) *cli.Command {
 			return nil
 		},
 		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			page, err := inv.Get(client).Get(ctx, labels, query)
-			if err != nil {
-				return err
-			}
-			return output.JSON(inv.Stdout, page)
+			return list(ctx, inv, client, labels, query)
 		},
 	}
 	flags.Bind(cmd)
@@ -446,11 +416,33 @@ func readCommand(client *graph.Node[*api.Client], path, summary string) *cli.Com
 			return err
 		},
 		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			page, err := inv.Get(client).Get(ctx, path, query)
-			if err != nil {
+			return list(ctx, inv, client, path, query)
+		},
+	}
+	flags.Bind(cmd)
+	return cmd.Use(client)
+}
+
+func subjectReadCommand(client *graph.Node[*api.Client], arg, summary string, path func(uuid.UUID) string) *cli.Command {
+	var (
+		flags input.ReadFlags
+		id    uuid.UUID
+		query url.Values
+	)
+	cmd := &cli.Command{
+		Name:     "list",
+		Summary:  summary,
+		Synopsis: arg,
+		Args:     cli.ExactArgs(1),
+		Validate: func(inv *cli.Invocation) (err error) {
+			if id, err = input.ID(arg, inv.Args[0]); err != nil {
 				return err
 			}
-			return output.JSON(inv.Stdout, page)
+			query, err = flags.Query(inv)
+			return err
+		},
+		Run: func(ctx context.Context, inv *cli.Invocation) error {
+			return list(ctx, inv, client, path(id), query)
 		},
 	}
 	flags.Bind(cmd)
@@ -462,33 +454,7 @@ func subjectLabels(subject uuid.UUID) string {
 }
 
 func subjectLabelListCommand(client *graph.Node[*api.Client]) *cli.Command {
-	var (
-		flags   input.ReadFlags
-		subject uuid.UUID
-		query   url.Values
-	)
-	cmd := &cli.Command{
-		Name:     "list",
-		Summary:  "List the labels a subject holds directly, one page at a time, with the total",
-		Synopsis: "<subject>",
-		Args:     cli.ExactArgs(1),
-		Validate: func(inv *cli.Invocation) (err error) {
-			if subject, err = input.ID("<subject>", inv.Args[0]); err != nil {
-				return err
-			}
-			query, err = flags.Query(inv)
-			return err
-		},
-		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			page, err := inv.Get(client).Get(ctx, subjectLabels(subject), query)
-			if err != nil {
-				return err
-			}
-			return output.JSON(inv.Stdout, page)
-		},
-	}
-	flags.Bind(cmd)
-	return cmd.Use(client)
+	return subjectReadCommand(client, "<subject>", "List the labels a subject holds directly, one page at a time, with the total", subjectLabels)
 }
 
 func subjectLabelAddCommand(client *graph.Node[*api.Client]) *cli.Command {

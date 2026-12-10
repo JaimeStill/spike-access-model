@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -82,8 +83,8 @@ func TestCLI_AccessHelpListsEachNoun(t *testing.T) {
 		t.Errorf("code = %d, want %d; stderr = %q", res.Code, process.ExitUsage, res.Stderr)
 	}
 	for _, noun := range []string{"subject", "group", "grant", "label-set", "label"} {
-		if !strings.Contains(res.Stdout, noun) {
-			t.Errorf("stdout = %q, want the access help listing %s", res.Stdout, noun)
+		if !regexp.MustCompile(`(?m)^\s+` + regexp.QuoteMeta(noun) + `\s{2,}\S`).MatchString(res.Stdout) {
+			t.Errorf("stdout = %q, want the access help listing the %s command", res.Stdout, noun)
 		}
 	}
 }
