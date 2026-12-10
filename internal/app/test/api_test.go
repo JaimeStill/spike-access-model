@@ -54,6 +54,12 @@ func TestAPI_EveryRequestNeedsACaller(t *testing.T) {
 		{"DELETE", "/api/documents/" + subject + "/labels/hr"},
 		{"GET", "/api/subjects"},
 		{"POST", "/api/subjects"},
+		{"GET", "/api/subjects/" + subject + "/labels"},
+		{"PUT", "/api/subjects/" + subject + "/labels/hr"},
+		{"GET", "/api/label-sets"},
+		{"POST", "/api/label-sets"},
+		{"GET", "/api/labels"},
+		{"POST", "/api/labels"},
 		{"GET", "/api/nothing"},
 		{"GET", "/api"},
 	} {

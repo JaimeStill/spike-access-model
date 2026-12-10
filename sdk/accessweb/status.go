@@ -12,7 +12,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-var invalid = []error{access.ErrKindRefused, access.ErrModeRefused}
+var invalid = []error{access.ErrKindRefused, access.ErrModeRefused, access.ErrNameRefused}
 
 var conflicts = []error{
 	access.ErrSubjectExists,

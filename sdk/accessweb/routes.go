@@ -52,8 +52,16 @@ type handler struct {
 // resource query parameter, one UUID, makes it the grant on that resource,
 // and without one the grant is service-wide. A resource that isn't one
 // UUID is a 400, and a caller who may not manage the resource, which may
-// not exist, gets 404, as for a resource it can't see. A missing field is
-// a wiring defect and panics, naming the field.
+// not exist, gets 404, as for a resource it can't see. /subjects's
+// /{subject}/labels lists the labels a subject holds directly, a page of
+// [Label], and a PUT and a DELETE of /{subject}/labels/{label}, which take
+// no body, give and take the label and answer 204. /label-sets has the
+// label set create, a POST that takes a [LabelSet] and answers 201 with
+// it, and the label set list, a GET that answers a page of them. /labels
+// has the label create, a POST that takes a [Label] and answers 201 with
+// it, and the label list, a GET that answers a page of them; a filter on
+// set lists one set's labels. A missing field is a wiring defect and
+// panics, naming the field.
 func (r Routes) Groups() []*web.Group {
 	switch {
 	case r.Manager == nil:
@@ -76,12 +84,23 @@ func (r Routes) Groups() []*web.Group {
 	subjects.HandleErr("GET", "/{group}/members", h.members)
 	subjects.HandleErr("PUT", "/{group}/members/{member}", h.addMembership)
 	subjects.HandleErr("DELETE", "/{group}/members/{member}", h.removeMembership)
+	subjects.HandleErr("GET", "/{subject}/labels", h.subjectLabels)
+	subjects.HandleErr("PUT", "/{subject}/labels/{label}", h.addSubjectLabel)
+	subjects.HandleErr("DELETE", "/{subject}/labels/{label}", h.removeSubjectLabel)
 	grants := web.NewGroup("/grants")
 	grants.SetErrorWriter(ew)
 	grants.HandleErr("GET", "", h.grants)
 	grants.HandleErr("PUT", "/{subject}/{role}", h.addGrant)
 	grants.HandleErr("DELETE", "/{subject}/{role}", h.removeGrant)
-	return []*web.Group{subjects, grants}
+	labelSets := web.NewGroup("/label-sets")
+	labelSets.SetErrorWriter(ew)
+	labelSets.HandleErr("POST", "", h.addLabelSet)
+	labelSets.HandleErr("GET", "", h.labelSets)
+	labels := web.NewGroup("/labels")
+	labels.SetErrorWriter(ew)
+	labels.HandleErr("POST", "", h.addLabel)
+	labels.HandleErr("GET", "", h.labels)
+	return []*web.Group{subjects, grants, labelSets, labels}
 }
 
 func (h *handler) createSubject(w http.ResponseWriter, r *http.Request) error {
@@ -228,6 +247,140 @@ func (h *handler) changeGrant(w http.ResponseWriter, r *http.Request, change fun
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (h *handler) addLabelSet(w http.ResponseWriter, r *http.Request) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[LabelSet](w, r, maxCommandBody)
+	if err != nil {
+		return err
+	}
+	_, err = command(r.Context(), h.Database, func(ctx context.Context, tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, h.Manager.AddLabelSet(ctx, tx, caller, access.LabelSet{Name: body.Name, Mode: access.Mode(body.Mode)})
+	})
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, body)
+}
+
+func (h *handler) labelSets(w http.ResponseWriter, r *http.Request) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	q, err := web.ParseQuery(r.URL.Query(), h.Limits)
+	if err != nil {
+		return err
+	}
+	page, err := list(r.Context(), h.Database, func(ctx context.Context, s sqlate.Session) (query.Collection[access.LabelSet], error) {
+		return h.Manager.LabelSets(ctx, s, caller, readOf(q))
+	})
+	if err != nil {
+		return err
+	}
+	items := make([]LabelSet, len(page.Items))
+	for i, set := range page.Items {
+		items[i] = LabelSet{Name: set.Name, Mode: string(set.Mode)}
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging(page)))
+}
+
+func (h *handler) addLabel(w http.ResponseWriter, r *http.Request) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[Label](w, r, maxCommandBody)
+	if err != nil {
+		return err
+	}
+	_, err = command(r.Context(), h.Database, func(ctx context.Context, tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, h.Manager.AddLabel(ctx, tx, caller, access.Label{Name: body.Name, Set: body.Set})
+	})
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, body)
+}
+
+func (h *handler) labels(w http.ResponseWriter, r *http.Request) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	q, err := web.ParseQuery(r.URL.Query(), h.Limits)
+	if err != nil {
+		return err
+	}
+	page, err := list(r.Context(), h.Database, func(ctx context.Context, s sqlate.Session) (query.Collection[access.Label], error) {
+		return h.Manager.Labels(ctx, s, caller, readOf(q))
+	})
+	if err != nil {
+		return err
+	}
+	return writeLabels(w, q, page)
+}
+
+func (h *handler) subjectLabels(w http.ResponseWriter, r *http.Request) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	subject, err := pathID(r, "subject")
+	if err != nil {
+		return err
+	}
+	q, err := web.ParseQuery(r.URL.Query(), h.Limits)
+	if err != nil {
+		return err
+	}
+	page, err := list(r.Context(), h.Database, func(ctx context.Context, s sqlate.Session) (query.Collection[access.Label], error) {
+		return h.Manager.SubjectLabels(ctx, s, caller, subject, readOf(q))
+	})
+	if err != nil {
+		return err
+	}
+	return writeLabels(w, q, page)
+}
+
+func (h *handler) addSubjectLabel(w http.ResponseWriter, r *http.Request) error {
+	return h.changeSubjectLabel(w, r, h.Manager.AddSubjectLabel)
+}
+
+func (h *handler) removeSubjectLabel(w http.ResponseWriter, r *http.Request) error {
+	return h.changeSubjectLabel(w, r, h.Manager.RemoveSubjectLabel)
+}
+
+func (h *handler) changeSubjectLabel(w http.ResponseWriter, r *http.Request, change func(context.Context, *sqlate.Tx, uuid.UUID, access.SubjectLabel) error) error {
+	caller, err := h.Caller(r)
+	if err != nil {
+		return err
+	}
+	subject, err := pathID(r, "subject")
+	if err != nil {
+		return err
+	}
+	label := access.SubjectLabel{SubjectID: subject, Label: r.PathValue("label")}
+	_, err = command(r.Context(), h.Database, func(ctx context.Context, tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, change(ctx, tx, caller, label)
+	})
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func writeLabels(w http.ResponseWriter, q web.Query, page query.Collection[access.Label]) error {
+	items := make([]Label, len(page.Items))
+	for i, l := range page.Items {
+		items[i] = Label{Name: l.Name, Set: l.Set}
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging(page)))
 }
 
 func resourceOf(r *http.Request) (*uuid.UUID, error) {

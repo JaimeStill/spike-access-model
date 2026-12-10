@@ -41,6 +41,12 @@ type fake struct {
 	page       query.Collection[access.Subject]
 	grant      access.Grant
 	grants     query.Collection[access.Grant]
+	labelSet   access.LabelSet
+	label      access.Label
+	held       access.SubjectLabel
+	subject    uuid.UUID
+	labelSets  query.Collection[access.LabelSet]
+	labels     query.Collection[access.Label]
 	calls      int
 }
 
@@ -93,6 +99,51 @@ func (f *fake) Grants(_ context.Context, s sqlate.Session, caller uuid.UUID, rea
 	_, f.inTx = s.(*sqlate.Tx)
 	f.caller, f.read = caller, read
 	return f.grants, f.err
+}
+
+func (f *fake) AddLabelSet(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, set access.LabelSet) error {
+	f.calls++
+	f.caller, f.labelSet, f.changed, f.inTx = caller, set, "add", tx != nil
+	return f.err
+}
+
+func (f *fake) AddLabel(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, label access.Label) error {
+	f.calls++
+	f.caller, f.label, f.changed, f.inTx = caller, label, "add", tx != nil
+	return f.err
+}
+
+func (f *fake) AddSubjectLabel(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, label access.SubjectLabel) error {
+	f.calls++
+	f.caller, f.held, f.changed, f.inTx = caller, label, "add", tx != nil
+	return f.err
+}
+
+func (f *fake) RemoveSubjectLabel(_ context.Context, tx *sqlate.Tx, caller uuid.UUID, label access.SubjectLabel) error {
+	f.calls++
+	f.caller, f.held, f.changed, f.inTx = caller, label, "remove", tx != nil
+	return f.err
+}
+
+func (f *fake) LabelSets(_ context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.LabelSet], error) {
+	f.calls++
+	_, f.inTx = s.(*sqlate.Tx)
+	f.caller, f.read = caller, read
+	return f.labelSets, f.err
+}
+
+func (f *fake) Labels(_ context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.Label], error) {
+	f.calls++
+	_, f.inTx = s.(*sqlate.Tx)
+	f.caller, f.read = caller, read
+	return f.labels, f.err
+}
+
+func (f *fake) SubjectLabels(_ context.Context, s sqlate.Session, caller, subject uuid.UUID, read access.Read) (query.Collection[access.Label], error) {
+	f.calls++
+	_, f.inTx = s.(*sqlate.Tx)
+	f.caller, f.subject, f.read = caller, subject, read
+	return f.labels, f.err
 }
 
 type server struct {
@@ -179,6 +230,7 @@ func TestCreateSubject_MapsEachErrorToItsStatusAndRollsBack(t *testing.T) {
 		{fmt.Errorf("wrapped: %w", access.ErrRefused), http.StatusForbidden, "the caller may not manage access"},
 		{access.ErrKindRefused, http.StatusBadRequest, "the subject's kind is neither human, machine, nor group"},
 		{access.ErrModeRefused, http.StatusBadRequest, "the label set's mode is neither all nor any"},
+		{access.ErrNameRefused, http.StatusBadRequest, access.ErrNameRefused.Error()},
 		{fmt.Errorf("%w: wrapped", access.ErrSubjectExists), http.StatusConflict, "a subject with that ID already exists"},
 		{access.ErrSubjectMissing, http.StatusConflict, "the subject does not exist"},
 		{access.ErrRoleMissing, http.StatusConflict, "the role does not exist"},

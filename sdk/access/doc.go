@@ -16,10 +16,12 @@
 //   - [Manager], built by [NewManager] over a Store and the management
 //     capability's name: the management commands,
 //     [Manager.CreateSubject], [Manager.AddMembership],
-//     [Manager.RemoveMembership], [Manager.AddGrant], and
-//     [Manager.RemoveGrant], and lists, [Manager.Subjects],
-//     [Manager.Members], and [Manager.Grants], each authorized by the scope
-//     pattern.
+//     [Manager.RemoveMembership], [Manager.AddGrant],
+//     [Manager.RemoveGrant], [Manager.AddLabelSet], [Manager.AddLabel],
+//     [Manager.AddSubjectLabel], and [Manager.RemoveSubjectLabel], and
+//     lists, [Manager.Subjects], [Manager.Members], [Manager.Grants],
+//     [Manager.LabelSets], [Manager.Labels], and [Manager.SubjectLabels],
+//     each authorized by the scope pattern.
 //   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
@@ -54,6 +56,8 @@
 //   - [ErrSubjectMissing], [ErrRoleMissing], and [ErrResourceMissing]: a
 //     grant, a membership, or a label that names what doesn't exist.
 //   - [ErrModeRefused]: a label set whose mode is neither all nor any.
+//   - [ErrNameRefused]: a label set's or a label's name that can't be
+//     stored as text and name one path segment.
 //   - [ErrLabelSetMissing] and [ErrLabelMissing]: a label, or a subject's
 //     or a resource's label, that names what doesn't exist.
 //   - [ErrKindRefused]: a subject whose kind is none of the three.
@@ -84,10 +88,10 @@
 //
 // # Management
 //
-// What isn't a resource, such as the subjects, is managed service-wide: a
-// [Manager] tests the scope pattern on [ServiceResource] under the
-// management capability, which the service names and its role grants
-// service-wide. A grant on a resource is managed on the resource: a
+// What isn't a resource, such as the subjects, the label sets, the labels,
+// and the labels subjects hold, is managed service-wide: a [Manager] tests
+// the scope pattern on [ServiceResource] under the management capability,
+// which the service names and its role grants service-wide. A grant on a resource is managed on the resource: a
 // [Manager] tests the scope pattern on the resource under the same
 // capability, so a grant of it on a container lets its holder grant
 // anything beneath the container, the management capability's own role

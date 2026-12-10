@@ -164,6 +164,27 @@ func TestStore_ARefusalItsCheckFindsWritesNothing(t *testing.T) {
 		"a grant on the service resource": {func(tx *sqlate.Tx) error {
 			return store.AddGrant(t.Context(), tx, access.Grant{SubjectID: uuid.New(), Role: "reader", ResourceID: new(uuid.MustParse(access.ServiceResource))})
 		}, nil, access.ErrTargetRefused},
+		"a label set of a blank name": {func(tx *sqlate.Tx) error {
+			return store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: " \t", Mode: access.All})
+		}, nil, access.ErrNameRefused},
+		"a label set of a name of two dots, with no mode": {func(tx *sqlate.Tx) error {
+			return store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: ".."})
+		}, nil, access.ErrNameRefused},
+		"a label of a name over 200 characters": {func(tx *sqlate.Tx) error {
+			return store.AddLabel(t.Context(), tx, access.Label{Name: strings.Repeat("\u00e9", 201), Set: "clearance"})
+		}, nil, access.ErrNameRefused},
+		"a label in a set whose name holds a control character": {func(tx *sqlate.Tx) error {
+			return store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clear\x00ance"})
+		}, nil, access.ErrNameRefused},
+		"a subject's label whose name isn't UTF-8": {func(tx *sqlate.Tx) error {
+			return store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "h\xffr"})
+		}, nil, access.ErrNameRefused},
+		"the removal of a subject's label of a name of one dot": {func(tx *sqlate.Tx) error {
+			return store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "."})
+		}, nil, access.ErrNameRefused},
+		"the removal of a subject's label whose name holds U+FFFD": {func(tx *sqlate.Tx) error {
+			return store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "h\ufffdr"})
+		}, nil, access.ErrNameRefused},
 		"a label on the service resource": {func(tx *sqlate.Tx) error {
 			return store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: uuid.MustParse(access.ServiceResource), Label: "hr"})
 		}, nil, access.ErrTargetRefused},

@@ -202,6 +202,38 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 			args: []string{"access", "grant", "list"}, status: 200, reply: `{"items":[],"total":0}`,
 			method: "GET", path: "/api/grants", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
 		},
+		"access label-set create": {
+			args: []string{"access", "label-set", "create", "--name", "clearance", "--mode", "all"}, status: 201, reply: `{"name":"clearance","mode":"all"}`,
+			method: "POST", path: "/api/label-sets", body: `{"name":"clearance","mode":"all"}`,
+			stdout: "created label set \"clearance\", marked all\n",
+		},
+		"access label-set list": {
+			args: []string{"access", "label-set", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/label-sets", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access label create": {
+			args: []string{"access", "label", "create", "--name", "r&d/east %", "--set", "region"}, status: 201, reply: `{"name":"r&d/east %","set":"region"}`,
+			method: "POST", path: "/api/labels", body: `{"name":"r\u0026d/east %","set":"region"}`,
+			stdout: "created label \"r&d/east %\" in set \"region\"\n",
+		},
+		"access label list": {
+			args: []string{"access", "label", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/labels", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access subject label list": {
+			args: []string{"access", "subject", "label", "list", strings.ToUpper(otherID)}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/subjects/" + otherID + "/labels", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access subject label add": {
+			args: []string{"access", "subject", "label", "add", otherID, "hr"}, status: 204,
+			method: "PUT", path: "/api/subjects/" + otherID + "/labels/hr",
+			stdout: "added label \"hr\" to subject " + otherID + "\n",
+		},
+		"access subject label remove, a label that needs escaping": {
+			args: []string{"access", "subject", "label", "remove", otherID, "r&d/east %"}, status: 204,
+			method: "DELETE", path: "/api/subjects/" + otherID + "/labels/r&d%2Feast%20%25",
+			stdout: "removed label \"r&d/east %\" from subject " + otherID + "\n",
+		},
 		"document label remove, a label of dots": {
 			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
@@ -269,6 +301,18 @@ func TestAPI_ListsSendTheReadFlags(t *testing.T) {
 	})
 	t.Run("grants", func(t *testing.T) {
 		expectQuery(t, []string{"access", "grant", "list", "--filter", "resource_id[null]", "--filter", "role=reader", "--sort", "subject_id", "--size", "5"}, "resource_id[null]=&role=reader&size=5&sort=subject_id")
+	})
+	t.Run("label sets", func(t *testing.T) {
+		expectQuery(t, []string{"access", "label-set", "list", "--filter", "mode=any", "--sort", "name"}, "mode=any&sort=name")
+	})
+	t.Run("one set's labels", func(t *testing.T) {
+		expectQuery(t, []string{"access", "label", "list", "--set", "region", "--size", "2"}, "set=region&size=2")
+	})
+	t.Run("two sets' labels", func(t *testing.T) {
+		expectQuery(t, []string{"access", "label", "list", "--set", "region", "--set", "clearance"}, "set=region&set=clearance")
+	})
+	t.Run("a subject's labels", func(t *testing.T) {
+		expectQuery(t, []string{"access", "subject", "label", "list", otherID, "--cursor", "abc", "--filter", "set=region"}, "cursor=abc&set=region")
 	})
 	t.Run("groups", func(t *testing.T) {
 		expectQuery(t, []string{"access", "group", "list", "--sort", "-id", "--page", "2"}, "kind=group&page=2&sort=-id")
@@ -370,6 +414,22 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{"2 arguments", []string{"access", "grant", "add", otherID}},
 		{"--size must be at least 1", []string{"access", "grant", "list", "--size", "0"}},
 		{"unknown command", []string{"access", "grant", "show"}},
+		{"required flag", []string{"access", "label-set", "create", "--name", "clearance"}},
+		{`--mode "some" is not all or any`, []string{"access", "label-set", "create", "--name", "clearance", "--mode", "some"}},
+		{"--name must not be blank", []string{"access", "label-set", "create", "--name", " ", "--mode", "all"}},
+		{"--name must be at most 200 characters", []string{"access", "label-set", "create", "--name", long, "--mode", "any"}},
+		{`--name must not be ".."`, []string{"access", "label-set", "create", "--name", "..", "--mode", "any"}},
+		{"required flag", []string{"access", "label", "create", "--name", "hr"}},
+		{"--name must hold no control character", []string{"access", "label", "create", "--name", "h\tr", "--set", "clearance"}},
+		{`--name must not be "."`, []string{"access", "label", "create", "--name", ".", "--set", "clearance"}},
+		{"--set must be UTF-8", []string{"access", "label", "create", "--name", "hr", "--set", "a\xff"}},
+		{"--size must be at least 1", []string{"access", "label", "list", "--size", "0"}},
+		{"--page must be at least 1", []string{"access", "label-set", "list", "--page", "0"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "subject", "label", "list", "nope"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "subject", "label", "add", "nope", "hr"}},
+		{"<label> must not be empty", []string{"access", "subject", "label", "add", otherID, ""}},
+		{`<label> must not be ".."`, []string{"access", "subject", "label", "remove", otherID, ".."}},
+		{"2 arguments", []string{"access", "subject", "label", "remove", otherID}},
 	} {
 		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
 			s := serve(t, http.StatusOK, "application/json", `{}`)
@@ -425,6 +485,13 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"access", "grant", "add", otherID, "reader", "--resource", unitID},
 			{"access", "grant", "remove", otherID, "reader"},
 			{"access", "grant", "list"},
+			{"access", "label-set", "create", "--name", "clearance", "--mode", "all"},
+			{"access", "label-set", "list"},
+			{"access", "label", "create", "--name", "hr", "--set", "clearance"},
+			{"access", "label", "list"},
+			{"access", "subject", "label", "list", otherID},
+			{"access", "subject", "label", "add", otherID, "hr"},
+			{"access", "subject", "label", "remove", otherID, "hr"},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -553,6 +620,21 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"access", "group", "member", "remove", unitID, otherID}, http.StatusConflict,
 			`{"title":"Conflict","status":409,"detail":"the subject is not a member of the group"}`,
 			"warden access group member remove: 409 Conflict: the subject is not a member of the group\n",
+		},
+		"a label set from a caller who may not manage access": {
+			[]string{"access", "label-set", "create", "--name", "clearance", "--mode", "all"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access label-set create: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a label in a set that doesn't exist": {
+			[]string{"access", "label", "create", "--name", "hr", "--set", "clearance"}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the label set does not exist"}`,
+			"warden access label create: 409 Conflict: the label set does not exist\n",
+		},
+		"a label the subject already holds": {
+			[]string{"access", "subject", "label", "add", otherID, "hr"}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the subject already holds the label"}`,
+			"warden access subject label add: 409 Conflict: the subject already holds the label\n",
 		},
 		"a grant on a resource the caller may not manage": {
 			[]string{"access", "grant", "add", otherID, "reader", "--resource", unitID}, http.StatusNotFound,

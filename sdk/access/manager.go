@@ -153,6 +153,82 @@ func (m *Manager) Grants(ctx context.Context, s sqlate.Session, caller uuid.UUID
 	return list(ctx, s, m.store.grantView, read, m.scope(caller))
 }
 
+// AddLabelSet adds a label set, as [Store.AddLabelSet] does. It needs
+// caller to hold the management capability service-wide, and refuses any
+// other caller with [ErrRefused] before it reads anything else; then it
+// refuses what [Store.AddLabelSet] refuses, in its order. Every refusal
+// writes nothing and leaves tx usable.
+func (m *Manager) AddLabelSet(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, set LabelSet) error {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
+		return err
+	}
+	return m.store.AddLabelSet(ctx, tx, set)
+}
+
+// AddLabel adds a label to a set, as [Store.AddLabel] does. It authorizes
+// as [Manager.AddLabelSet] does, refusing with [ErrRefused] before it reads
+// anything else; then it refuses what [Store.AddLabel] refuses, in its
+// order. Every refusal writes nothing and leaves tx usable.
+func (m *Manager) AddLabel(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, label Label) error {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
+		return err
+	}
+	return m.store.AddLabel(ctx, tx, label)
+}
+
+// AddSubjectLabel gives a label to a subject, as [Store.AddSubjectLabel]
+// does. It authorizes as [Manager.AddLabelSet] does, refusing with
+// [ErrRefused] before it reads anything else; then it refuses what
+// [Store.AddSubjectLabel] refuses, in its order. Every refusal writes
+// nothing and leaves tx usable.
+func (m *Manager) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, label SubjectLabel) error {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
+		return err
+	}
+	return m.store.AddSubjectLabel(ctx, tx, label)
+}
+
+// RemoveSubjectLabel takes a label from a subject, as
+// [Store.RemoveSubjectLabel] does. It authorizes as [Manager.AddLabelSet]
+// does, refusing with [ErrRefused] before it reads anything else; then it
+// refuses what [Store.RemoveSubjectLabel] refuses, in its order. Every
+// refusal writes nothing and leaves tx usable.
+func (m *Manager) RemoveSubjectLabel(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, label SubjectLabel) error {
+	if err := m.authorize(ctx, tx, caller, nil); err != nil {
+		return err
+	}
+	return m.store.RemoveSubjectLabel(ctx, tx, label)
+}
+
+// LabelSets returns one page of every label set, with the total, when
+// caller holds the management capability service-wide, and an empty page
+// with a total of 0 otherwise. The fields are name and mode, both text; a
+// sort on either continues by cursor. The refused reads are those of
+// [Manager.Subjects].
+func (m *Manager) LabelSets(ctx context.Context, s sqlate.Session, caller uuid.UUID, read Read) (query.Collection[LabelSet], error) {
+	return list(ctx, s, m.store.labelSetView, read, m.scope(caller))
+}
+
+// Labels returns one page of every label, with the total, when caller
+// holds the management capability service-wide, and an empty page with a
+// total of 0 otherwise. The fields are name and set, the name of the
+// label's set, both text; a sort on either continues by cursor. The
+// refused reads are those of [Manager.Subjects].
+func (m *Manager) Labels(ctx context.Context, s sqlate.Session, caller uuid.UUID, read Read) (query.Collection[Label], error) {
+	return list(ctx, s, m.store.labelView, read, m.scope(caller))
+}
+
+// SubjectLabels returns one page of the labels subject holds directly,
+// not through a group, with the total, when caller holds the management
+// capability service-wide, and an empty page with a total of 0 otherwise.
+// A subject that does not exist holds none, so its page is empty too. The
+// fields and the refused reads are those of [Manager.Labels].
+func (m *Manager) SubjectLabels(ctx context.Context, s sqlate.Session, caller, subject uuid.UUID, read Read) (query.Collection[Label], error) {
+	args := m.scope(caller)
+	args["subject_id"] = subject.String()
+	return list(ctx, s, m.store.subjectLabelView, read, args)
+}
+
 func (m *Manager) authorize(ctx context.Context, s sqlate.Session, caller uuid.UUID, resource *uuid.UUID) error {
 	args := m.scope(caller)
 	args["resource_id"] = nullable(resource)
@@ -223,4 +299,20 @@ func scanGrant(row query.Row) (Grant, error) {
 		grant.ResourceID = &id
 	}
 	return grant, nil
+}
+
+func scanLabelSet(row query.Row) (LabelSet, error) {
+	var name, mode string
+	if err := row.Scan(&name, &mode); err != nil {
+		return LabelSet{}, err
+	}
+	return LabelSet{Name: name, Mode: Mode(mode)}, nil
+}
+
+func scanLabel(row query.Row) (Label, error) {
+	var label Label
+	if err := row.Scan(&label.Name, &label.Set); err != nil {
+		return Label{}, err
+	}
+	return label, nil
 }

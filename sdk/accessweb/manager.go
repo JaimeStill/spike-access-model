@@ -46,6 +46,33 @@ type Manager interface {
 	// Grants returns one page of the grants caller may manage; a read it
 	// refuses unwraps to query.ErrDirectives.
 	Grants(ctx context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.Grant], error)
+	// AddLabelSet adds a label set; a name it refuses is
+	// access.ErrNameRefused, a mode it doesn't know is
+	// access.ErrModeRefused, and a name in use is access.ErrLabelSetExists.
+	AddLabelSet(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, set access.LabelSet) error
+	// AddLabel adds a label to a set; a name it refuses is
+	// access.ErrNameRefused, and a set that doesn't exist and a name in
+	// use are each sdk/access's conflict.
+	AddLabel(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, label access.Label) error
+	// AddSubjectLabel gives a label to a subject; a name it refuses is
+	// access.ErrNameRefused, and a subject or a label that doesn't exist
+	// and a label the subject already holds are each sdk/access's
+	// conflict.
+	AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, label access.SubjectLabel) error
+	// RemoveSubjectLabel takes a label from a subject; a name it refuses
+	// is access.ErrNameRefused, and a label the subject doesn't hold is
+	// access.ErrSubjectLabelMissing.
+	RemoveSubjectLabel(ctx context.Context, tx *sqlate.Tx, caller uuid.UUID, label access.SubjectLabel) error
+	// LabelSets returns one page of the label sets caller may list; a
+	// read it refuses unwraps to query.ErrDirectives.
+	LabelSets(ctx context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.LabelSet], error)
+	// Labels returns one page of the labels caller may list; a read it
+	// refuses unwraps to query.ErrDirectives.
+	Labels(ctx context.Context, s sqlate.Session, caller uuid.UUID, read access.Read) (query.Collection[access.Label], error)
+	// SubjectLabels returns one page of the labels subject holds
+	// directly that caller may list; a read it refuses unwraps to
+	// query.ErrDirectives.
+	SubjectLabels(ctx context.Context, s sqlate.Session, caller, subject uuid.UUID, read access.Read) (query.Collection[access.Label], error)
 }
 
 var _ Manager = (*access.Manager)(nil)

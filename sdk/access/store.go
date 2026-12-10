@@ -4,6 +4,9 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/standards-lab/sqlate"
@@ -54,6 +57,9 @@ type Store struct {
 	subjectView        query.Projection[Subject]
 	memberView         query.Projection[Subject]
 	grantView          query.Projection[Grant]
+	labelSetView       query.Projection[LabelSet]
+	labelView          query.Projection[Label]
+	subjectLabelView   query.Projection[Label]
 }
 
 type grantState struct {
@@ -85,6 +91,8 @@ type resourceLabelState struct {
 	LabelKnown    bool `db:"label_known"`
 	Included      bool `db:"included"`
 }
+
+const maxNameLength = 200
 
 var cycleChecks = map[Form]string{Recursive: "closes_cycle", Closure: "closes_cycle_in_closure"}
 
@@ -128,6 +136,9 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		subjectView:        stmts.Statement("subject_view").Project(scanSubject),
 		memberView:         stmts.Statement("member_view").Project(scanSubject),
 		grantView:          stmts.Statement("grant_view").Project(scanGrant),
+		labelSetView:       stmts.Statement("label_set_view").Project(scanLabelSet),
+		labelView:          stmts.Statement("label_view").Project(scanLabel),
+		subjectLabelView:   stmts.Statement("subject_label_view").Project(scanLabel),
 	}
 }
 
@@ -135,7 +146,7 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 // each read model's declared fields against its columns, and joins the
 // failures, each naming its statement.
 func (s *Store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return query.Verify(ctx, sess, s.stmts, s.subjectView, s.memberView, s.grantView)
+	return query.Verify(ctx, sess, s.stmts, s.subjectView, s.memberView, s.grantView, s.labelSetView, s.labelView, s.subjectLabelView)
 }
 
 // AddSubject adds a subject, and a group's pair with itself in the group
@@ -321,13 +332,17 @@ func (s *Store) RemoveMembership(ctx context.Context, tx *sqlate.Tx, membership 
 	return err
 }
 
-// AddLabelSet adds a label set. It validates before it writes: a mode
-// other than [All] or [Any] is [ErrModeRefused], found before any
+// AddLabelSet adds a label set. It validates before it writes: a name
+// that breaks the rules of [ErrNameRefused] is that error, and then a mode
+// other than [All] or [Any] is [ErrModeRefused], both found before any
 // statement, and then a name another set already has is
-// [ErrLabelSetExists]; either refusal writes nothing and leaves the
+// [ErrLabelSetExists]; each refusal writes nothing and leaves the
 // transaction usable. A set another transaction adds between the check
 // and the write is refused by the database, which aborts the transaction.
 func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) error {
+	if !validName(set.Name) {
+		return ErrNameRefused
+	}
 	if set.Mode != All && set.Mode != Any {
 		return ErrModeRefused
 	}
@@ -342,14 +357,19 @@ func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) er
 	return classify(err)
 }
 
-// AddLabel adds a label to a set. It validates before it writes, the
-// reference first: a set that does not exist is [ErrLabelSetMissing],
+// AddLabel adds a label to a set. It validates before it writes: a name or
+// a set's name that breaks the rules of [ErrNameRefused] is that error,
+// found before any statement, and then the reference: a set that does not
+// exist is [ErrLabelSetMissing],
 // even when a label of the same name exists, and then a name another
 // label already has, in any set, is [ErrLabelExists]; either refusal
 // writes nothing and leaves the transaction usable. A row another
 // transaction changes between the check and the write is refused by the
 // database, which aborts the transaction.
 func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error {
+	if !validName(label.Name) || !validName(label.Set) {
+		return ErrNameRefused
+	}
 	args := query.Args{"name": label.Name, "set_name": label.Set}
 	state, err := s.labelState.One(ctx, tx, args)
 	switch {
@@ -366,14 +386,19 @@ func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error 
 
 // AddSubjectLabel gives a label to a person, a machine, or a group. The
 // subject, and every member it holds for at any depth, holds the label
-// from the next statement that reads it. It validates before it writes,
-// the references first: a subject that does not exist is
+// from the next statement that reads it. It validates before it writes: a
+// label's name that breaks the rules of [ErrNameRefused] is that error,
+// found before any statement, and then the references: a subject that
+// does not exist is
 // [ErrSubjectMissing], then a label that does not exist is
 // [ErrLabelMissing], and then a label the subject already holds is
 // [ErrSubjectLabelExists]; each refusal writes nothing and leaves the
 // transaction usable. A row another transaction changes between the check
 // and the write is refused by the database, which aborts the transaction.
 func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label SubjectLabel) error {
+	if !validName(label.Label) {
+		return ErrNameRefused
+	}
 	args := query.Args{"subject_id": label.SubjectID.String(), "label": label.Label}
 	state, err := s.subjectLabelState.One(ctx, tx, args)
 	switch {
@@ -393,10 +418,15 @@ func (s *Store) AddSubjectLabel(ctx context.Context, tx *sqlate.Tx, label Subjec
 // RemoveSubjectLabel takes a label from a person, a machine, or a group.
 // From the next statement that reads it, the subject stops holding the
 // label, and every member it holds for at any depth stops holding it
-// through the subject. A label the subject does not hold, whether or not the subject and the
-// label exist, is [ErrSubjectLabelMissing], found before any write; the
+// through the subject. A label's name that breaks the rules of
+// [ErrNameRefused] is that error, found before any statement; then a label
+// the subject does not hold, whether or not the subject and the label
+// exist, is [ErrSubjectLabelMissing], found before any write. Either
 // refusal leaves the transaction usable.
 func (s *Store) RemoveSubjectLabel(ctx context.Context, tx *sqlate.Tx, label SubjectLabel) error {
+	if !validName(label.Label) {
+		return ErrNameRefused
+	}
 	args := query.Args{"subject_id": label.SubjectID.String(), "label": label.Label}
 	state, err := s.subjectLabelState.One(ctx, tx, args)
 	switch {
@@ -446,6 +476,15 @@ func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label Resou
 func (s *Store) lock(ctx context.Context, tx *sqlate.Tx, membership Membership) (bool, error) {
 	locked, err := s.lockNesting.Exec(ctx, tx, query.Args{"member_id": membership.MemberID.String()})
 	return locked > 0, err
+}
+
+func validName(name string) bool {
+	return strings.TrimSpace(name) != "" &&
+		name != "." && name != ".." &&
+		utf8.ValidString(name) &&
+		utf8.RuneCountInString(name) <= maxNameLength &&
+		!strings.ContainsFunc(name, unicode.IsControl) &&
+		!strings.ContainsRune(name, utf8.RuneError)
 }
 
 func grantArgs(g Grant) query.Args {

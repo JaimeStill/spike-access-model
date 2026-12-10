@@ -81,6 +81,12 @@ var (
 	// does not hold.
 	ErrSubjectLabelMissing = errors.New("the subject does not hold the label")
 
+	// ErrNameRefused reports a label set's or a label's name that is
+	// blank, ".", or "..", longer than 200 characters, or not UTF-8, or
+	// that holds a control character or U+FFFD, so it can't be stored as
+	// text and name one path segment.
+	ErrNameRefused = errors.New(`the name must not be blank, ".", or "..", must be at most 200 characters, and must be UTF-8 without a control character or U+FFFD`)
+
 	// ErrKindRefused reports a subject whose kind is neither [Human],
 	// [Machine], nor [Group].
 	ErrKindRefused = errors.New("the subject's kind is neither human, machine, nor group")

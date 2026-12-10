@@ -13,6 +13,10 @@
 //   - [Subject]: a subject as the routes present it, in the subject list
 //     and a group's member list.
 //   - [Grant]: a grant as the routes present it, in the grant list.
+//   - [LabelSet]: a label set as the routes take and present it, in its
+//     create and its list.
+//   - [Label]: a label as the routes take and present it, in its create,
+//     the label list, and a subject's label list.
 //
 // # Statuses
 //
@@ -21,6 +25,7 @@
 // manage the resource can't learn that it exists. A conflict, which a
 // caller who may manage alone ever gets, is a 409. A list a caller
 // may not read is an empty page with a total of 0. A body, a query, a
-// subject's kind, or a path ID the routes can't take is a 400, and a
-// database that can't be reached is a 503.
+// subject's kind, a label set's mode, a label set's or a label's name, or
+// a path ID the routes can't take is a 400, and a database that can't be
+// reached is a 503.
 package accessweb
