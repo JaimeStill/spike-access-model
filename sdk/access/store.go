@@ -191,11 +191,12 @@ func (s *Store) AddResource(ctx context.Context, tx *sqlate.Tx, resource Resourc
 
 // AddGrant adds a grant. It validates before it writes: a grant on
 // [ServiceResource] is [ErrTargetRefused], found before any statement, and
-// then the references: a subject that does not exist is [ErrSubjectMissing], then a role
-// that does not exist is [ErrRoleMissing], then a resource that does not
-// exist is [ErrResourceMissing], and then a grant the subject already
-// holds is [ErrGrantExists]; each refusal writes nothing and leaves the
-// transaction usable. A row another transaction changes between the check
+// then the references: a subject that does not exist is
+// [ErrSubjectMissing], then a role that does not exist is
+// [ErrRoleMissing], then a resource that does not exist is
+// [ErrResourceMissing], and then a grant the subject already holds is
+// [ErrGrantExists]; each refusal writes nothing and leaves the transaction
+// usable. A row another transaction changes between the check
 // and the write is refused by the database, which aborts the transaction.
 func (s *Store) AddGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error {
 	if grant.ResourceID != nil && grant.ResourceID.String() == ServiceResource {
@@ -360,10 +361,10 @@ func (s *Store) AddLabelSet(ctx context.Context, tx *sqlate.Tx, set LabelSet) er
 // AddLabel adds a label to a set. It validates before it writes: a name or
 // a set's name that breaks the rules of [ErrNameRefused] is that error,
 // found before any statement, and then the reference: a set that does not
-// exist is [ErrLabelSetMissing],
-// even when a label of the same name exists, and then a name another
-// label already has, in any set, is [ErrLabelExists]; either refusal
-// writes nothing and leaves the transaction usable. A row another
+// exist is [ErrLabelSetMissing], even when a label of the same name
+// exists, and then a name another label already has, in any set, is
+// [ErrLabelExists]; each refusal writes nothing and leaves the transaction
+// usable. A row another
 // transaction changes between the check and the write is refused by the
 // database, which aborts the transaction.
 func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error {
@@ -389,9 +390,8 @@ func (s *Store) AddLabel(ctx context.Context, tx *sqlate.Tx, label Label) error 
 // from the next statement that reads it. It validates before it writes: a
 // label's name that breaks the rules of [ErrNameRefused] is that error,
 // found before any statement, and then the references: a subject that
-// does not exist is
-// [ErrSubjectMissing], then a label that does not exist is
-// [ErrLabelMissing], and then a label the subject already holds is
+// does not exist is [ErrSubjectMissing], then a label that does not exist
+// is [ErrLabelMissing], and then a label the subject already holds is
 // [ErrSubjectLabelExists]; each refusal writes nothing and leaves the
 // transaction usable. A row another transaction changes between the check
 // and the write is refused by the database, which aborts the transaction.

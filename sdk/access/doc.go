@@ -91,11 +91,11 @@
 // What isn't a resource, such as the subjects, the label sets, the labels,
 // and the labels subjects hold, is managed service-wide: a [Manager] tests
 // the scope pattern on [ServiceResource] under the management capability,
-// which the service names and its role grants service-wide. A grant on a resource is managed on the resource: a
-// [Manager] tests the scope pattern on the resource under the same
-// capability, so a grant of it on a container lets its holder grant
-// anything beneath the container, the management capability's own role
-// included. [Manager.Grants] shows a caller the grants on what it
-// manages, and the service-wide grants when it manages service-wide. The
-// package names no capability of its own.
+// which the service names and its role grants service-wide. A grant on a
+// resource is managed on the resource: a [Manager] tests the scope pattern
+// on the resource under the same capability, so a grant of it on a
+// container lets its holder grant anything beneath the container, the
+// management capability's own role included. [Manager.Grants] shows a
+// caller the grants on what it manages, and the service-wide grants when
+// it manages service-wide. The package names no capability of its own.
 package access
