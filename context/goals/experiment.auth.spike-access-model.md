@@ -1,8 +1,8 @@
 # goal · experiment.auth.spike-access-model
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** management
+- **Branch:** management
 
 ## Tasks
 
@@ -17,6 +17,105 @@
 9. [ ] measurement
 10. [ ] spicedb
 11. [ ] answer
+
+## Task brief · management
+
+**Problem**
+
+Subjects, groups, memberships, grants, label sets, labels and held labels come only from the seed and
+`sdk/access`'s Go functions: no caller can manage access through the service, and a labeler can hide
+a document from every caller with no route back. Evidence item 4 needs management routes the same
+predicate authorizes; `spicedb` needs one boundary it can swap, and `events` one transaction to
+write the outbox row into. The reusable infrastructure belongs in `sdk/access`, on the standard
+library and sqlate; `sdk/accessweb` is a thin go-web-sdk layer over it that imports no spike
+package, the two bound for separate repositories.
+
+**Behaviors**
+
+1. `sdk/access`'s add and remove commands validate before they write and leave the transaction
+   usable on refusal: adding a grant or membership that exists, and removing a grant, membership, or
+   held label that doesn't, is refused with its own error, never a silent no-op.
+2. `sdk/access` adds a fixed service resource, published as a constant, and refuses it as a grant
+   or label target.
+3. A service-wide check tests the service resource against `access.scope` under the management
+   capability, whose name the service supplies; this service's migration adds `spike.access.manage`
+   and the role `administrator`, holding that capability alone, and the demo seed adds a
+   service-wide administrator.
+4. A grant on a resource is authorized when the caller manages that resource or an ancestor; a
+   service-wide grant, and every subject, group, membership, label-set, label, and held-label
+   command, needs service-wide management.
+5. `sdk/access` reports a refused authorization as `ErrRefused`; `sdk/accessweb` answers it with 404
+   on a grant route that names a resource and 403 on service-wide routes.
+6. A conflict gets 409 only for a caller who may manage the target: a missing subject, role, group,
+   label set, or label; a duplicate; an absent row; a membership in a non-group; a cycle.
+7. `POST /subjects` creates a person, machine, or group with a UUIDv7 the service generates, and
+   answers 201 with its identity.
+8. `PUT` and `DELETE /subjects/{group}/members/{member}` change a membership, answering 204.
+9. `PUT` and `DELETE /grants/{subject}/{role}` change a grant, answering 204; `?resource={id}` makes
+   it a grant on that resource, and without it the grant is service-wide.
+10. `POST /label-sets` and `POST /labels` create a label set or a label, answering 201.
+11. `PUT` and `DELETE /subjects/{id}/labels/{label}` change a held label, answering 204.
+12. Paged lists with totals and cursors, authorized by the management capability: subjects; grants,
+    limited to resources the caller manages, plus service-wide grants for a service-wide manager;
+    label sets; labels; a group's members; a subject's held labels. A caller without the capability
+    gets an empty page.
+13. The way back: when a document carries a label nobody holds, an administrator gives itself or a
+    labeler that label, the document reads again, and a caller holding `spike.document.label` who
+    passes the label removes it; the label step has no exception.
+14. `sdk/accessweb` declares the boundary interface it consumes, covering every command and list,
+    and `sdk/access`'s management type satisfies it, as a compile-time assertion proves.
+15. `sdk/accessweb` takes a `sqlate.Beginner` and a function returning the caller's ID from a
+    request, opens each command's transaction, and passes it to the boundary; the service mounts
+    the group under `/api` behind its caller middleware.
+16. `warden access subject|group|grant|label-set|label|held-label` has a command per route, printing
+    the service's refusals as the other domains do.
+17. After the upgrades, every counted page carries its total, an empty page past the last included.
+
+**Test seams**
+
+- `sdk/access`'s management type against PostgreSQL, in both group forms.
+- `sdk/accessweb`'s route group over a fake boundary, for status mapping, paging translation, and
+  the caller function.
+- The running service through its API and `warden`, in the integration suite.
+
+**Slices**
+
+1. **Upgrade spike-access-model**: sqlate v0.9.0, sqlate/postgres v0.10.0, go-database v0.14.0,
+   go-database/postgres v0.8.0, sqlint v0.5.1, go-web-sdk v0.22.0, go-cli-sdk v0.5.0 (warden),
+   claude-plugins 0.27.0, golangci-lint 2.16.0; absorb the always-present total and the new
+   `DecodeJSON` refusal detail. Done when the currency command exits 0 and the check passes.
+2. **Validate-first refusals**: `sdk/access` refuses an existing grant or membership and an absent
+   membership, and gains the grant and held-label removals refusing an absent row; the seeder keeps
+   working.
+3. **Authority and subjects**: in `sdk/access`, the service resource, the management capability by
+   name, `ErrRefused`, and the management type's subject commands and lists; the service's
+   capability, `administrator` role, and seed administrator; in `sdk/accessweb`, the boundary
+   interface, the transaction, the caller function, the error mapping, the paging translation, and
+   the subject routes; the mount; `warden access subject` and `group`; integration tests.
+4. **Memberships**: the member routes, members list, and warden commands, refusing cycles and
+   non-groups, in both forms.
+5. **Grants**: the grant routes and list, with warden commands; integration covers a unit manager
+   granting beneath its unit, the 404 outside it, the 403 for a service-wide grant, and the 409s
+   for a manager.
+6. **Label sets, labels, and held labels**: their routes, lists, and warden commands.
+7. **The way back**: the integration test that hides a document from every caller and restores it
+   through held-label and document-label routes; the README's caller table and walkthrough, and
+   evidence item 4's page under `docs/`.
+
+**Out of scope**
+
+Emitting events (`events`); deleting or renaming subjects, groups, label sets, or labels; a route
+overriding a resource's labels; managing roles and capabilities, which stay migrations; identity
+links (spike-identity); the SpiceDB implementation of the boundary (`spicedb`); sharing (`sharing`);
+splitting `sdk/access` and `sdk/accessweb` into repositories.
+
+**Door**
+
+Two-way. No release; the new migrations have down migrations, and the spike's database resets.
+
+## Progress
+
+slices 0/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -56,5 +155,14 @@
 - labels: `events` is its own task after `management` and before `sharing`: the management route group and the service's access-changing routes emit one event per command through go-messaging's outbox in the command's transaction, for listening clients; sdk/access emits nothing; meets `auth-strategy.md` §9.
 - labels: in the `spicedb` version SpiceDB alone holds grants, memberships, and labels, written by the service's own management routes and never managed directly; only resource containment is written to both stores; it measures that write and lists and totals through LookupResources; rejected SpiceDB as a copy following events, which builds in the dual write; `answer` reports that access management stays per service either way.
 - labels: access-change events keep one contract whichever store holds access data: the SQL engine emits them through go-messaging's outbox in the command's transaction, and the `spicedb` version emits the same events from a relay that follows SpiceDB's Watch API, so only committed changes emit and none is lost; rejected emitting from the route after a SpiceDB write, which loses the event on a crash between the two; `management` keeps its writes behind one boundary that `spicedb` can swap.
+- management: `sdk/access` and `sdk/accessweb` are bound for separate repositories: `sdk/access` holds the reusable management infrastructure on the standard library and sqlate, and `sdk/accessweb` is a thin go-web-sdk layer importing no spike package; the topology has no category for a repository importing both an application SDK and an infrastructure library; `answer` reports the split to the intake.
+- management: `sdk/accessweb` declares the boundary interface, covering every management command and list; `sdk/access`'s management type implements it, and `spicedb` implements it again with SpiceDB answering the lists.
+- management: `sdk/accessweb` opens each command's transaction and passes it to the boundary, so `events` writes the outbox row there; the SpiceDB implementation uses it only for containment.
+- management: a fixed service resource in `sdk/access`, checked through `access.scope`, decides service-wide authority for what isn't a resource, and can't take a grant or a label; `measurement` times the check with the root unit create.
+- management: one management capability, named by the service and passed in (`spike.access.manage` here), held by the role `administrator` alone; `sdk/access` names no capability; `dataset` and `spicedb` model the role.
+- management: a refused manager gets 404 on a grant route naming a resource and 403 on service-wide routes; conflicts get 409 only for a caller who may manage the target; lists refuse with an empty page; `sharing` follows the 404 rule.
+- management: the way back is the held-label routes; the label step has no exception; rejected an override route.
+- management: management removes grants, memberships, and held labels and deletes no subject, group, label set, or label; rejected deletes, for their cascades; removing an absent row is refused.
+- management: subjects are created with a UUIDv7 the service generates, in all three kinds, so `spicedb` and warden create callers through the routes.
 
 ## Pending edits
