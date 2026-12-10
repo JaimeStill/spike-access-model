@@ -115,7 +115,7 @@ Two-way. No release; the new migrations have down migrations, and the spike's da
 
 ## Progress
 
-slices 0/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
