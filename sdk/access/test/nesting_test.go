@@ -339,6 +339,9 @@ func (m *model) reach(subject int, capability string) []string {
 			if !slices.Contains(capabilities[g.role], capability) {
 				continue
 			}
+			if g.on == everywhere {
+				reached[service] = true
+			}
 			for _, resource := range m.all {
 				if g.on == everywhere || m.beneath(resource, g.on) {
 					reached[resource] = true

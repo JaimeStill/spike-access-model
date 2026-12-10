@@ -14,6 +14,15 @@ const (
 	Group Kind = "group"
 )
 
+// ServiceResource is the ID of the service resource, the resource the
+// package's migrations add to stand for the whole service. Only a
+// service-wide grant reaches it, so a subject holds a capability on it
+// exactly when it holds the capability service-wide; a [Manager] tests the
+// management capability on it for what isn't a resource. It takes no grant
+// and no label: [Store.AddGrant] and [Store.AddResourceLabel] refuse it
+// with [ErrTargetRefused].
+const ServiceResource = "00000000-0000-4000-8000-000000000001"
+
 // Subject is who holds grants, under an ID the caller chooses.
 type Subject struct {
 	ID   uuid.UUID

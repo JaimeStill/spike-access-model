@@ -219,9 +219,10 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 		"the On call group itself": {
 			onCall, []string{"group"}, []string{engineering, platform, storage, finance}, allDocuments, onCallReach,
 		},
-		"the Staff group itself":  {staff, []string{"group"}, nil, []string{handbook}, reach{}},
-		"Hana, labeler of a unit": {hana, []string{"human"}, []string{finance}, []string{budget, payroll}, reach{}},
-		"an ID with no subject":   {uuid.New().String(), nil, nil, nil, reach{}},
+		"the Staff group itself":                                      {staff, []string{"group"}, nil, []string{handbook}, reach{}},
+		"Hana, labeler of a unit":                                     {hana, []string{"human"}, []string{finance}, []string{budget, payroll}, reach{}},
+		"Ivan, administrator of the whole service, who reads nothing": {ivan, []string{"human"}, nil, nil, reach{}},
+		"an ID with no subject":                                       {uuid.New().String(), nil, nil, nil, reach{}},
 	}
 	eachForm(t, func(t *testing.T, form access.Form) {
 		for name, tc := range callers {

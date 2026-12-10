@@ -80,6 +80,18 @@ var (
 	// ErrSubjectLabelMissing reports the removal of a label the subject
 	// does not hold.
 	ErrSubjectLabelMissing = errors.New("the subject does not hold the label")
+
+	// ErrKindRefused reports a subject whose kind is neither [Human],
+	// [Machine], nor [Group].
+	ErrKindRefused = errors.New("the subject's kind is neither human, machine, nor group")
+
+	// ErrTargetRefused reports a grant on, or a label put on, the service
+	// resource, [ServiceResource], which takes neither.
+	ErrTargetRefused = errors.New("the service resource takes no grant and no label")
+
+	// ErrRefused reports a management command from a caller that does not
+	// hold the management capability where the command needs it.
+	ErrRefused = errors.New("the caller may not manage access")
 )
 
 var refusals = map[string]error{

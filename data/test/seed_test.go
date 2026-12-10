@@ -58,14 +58,14 @@ func TestSeed_RefusesAStateItCannotReadBeforeAnyIO(t *testing.T) {
 }
 
 const (
-	demoPeople         = 10
+	demoPeople         = 11
 	demoGroups         = 4
 	demoMemberships    = 7
 	demoLabelSets      = 2
 	demoLabels         = 4
 	demoSubjectLabels  = 8
 	demoResourceLabels = 4
-	demoGrants         = 12
+	demoGrants         = 13
 )
 
 func scalar(v driver.Value) sqltest.Response {
@@ -75,7 +75,7 @@ func scalar(v driver.Value) sqltest.Response {
 func scriptDemo(rec *sqltest.Recorder, grants bool) {
 	absent, wrote := scalar(int64(0)), sqltest.Response{Affected: 1}
 	rec.Queue(sqltest.Response{})
-	for _, group := range []bool{false, false, false, false, false, false, true, true, true, true, false, false, false, false} {
+	for _, group := range []bool{false, false, false, false, false, false, true, true, true, true, false, false, false, false, false} {
 		rec.Queue(absent, wrote)
 		if group {
 			rec.Queue(wrote)
@@ -215,6 +215,7 @@ func TestSeed_TheDemoStateLabelsThroughTheStore(t *testing.T) {
 		engStaff = "5eed0001-0000-4000-8000-000000000008"
 		finStaff = "5eed0001-0000-4000-8000-000000000009"
 		hana     = "5eed0001-0000-4000-8000-000000000014"
+		ivan     = "5eed0001-0000-4000-8000-000000000015"
 		runbook  = "5eed0003-0000-4000-8000-000000000003"
 		payroll  = "5eed0003-0000-4000-8000-000000000006"
 	)
@@ -239,7 +240,9 @@ func TestSeed_TheDemoStateLabelsThroughTheStore(t *testing.T) {
 	}
 
 	grants := written(rec, "INSERT INTO access_grant")
-	if want := []any{hana, "labeler", "5eed0002-0000-4000-8000-000000000005"}; len(grants) != demoGrants || !slices.Equal(grants[len(grants)-1], want) {
-		t.Errorf("grants = %v, want %d ending with %v", grants, demoGrants, want)
+	labeler := []any{hana, "labeler", "5eed0002-0000-4000-8000-000000000005"}
+	administrator := []any{ivan, "administrator", nil}
+	if len(grants) != demoGrants || !slices.Equal(grants[len(grants)-2], labeler) || !slices.Equal(grants[len(grants)-1], administrator) {
+		t.Errorf("grants = %v, want %d ending with %v and %v", grants, demoGrants, labeler, administrator)
 	}
 }

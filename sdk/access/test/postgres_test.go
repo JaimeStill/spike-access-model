@@ -27,6 +27,7 @@ const (
 
 	read    = "book.read"
 	retitle = "book.retitle"
+	manage  = "library.manage"
 )
 
 var library = migrate.Set{Name: "library", Migrations: []migrate.Migration{
@@ -44,6 +45,10 @@ CREATE TABLE book (
   updated_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (id, shelf_id) REFERENCES access_resource (id, parent_id)
 );`},
+	{Version: 3, Name: "administrator", Transactional: true, Up: `
+INSERT INTO access_role (name) VALUES ('administrator');
+INSERT INTO access_capability (name) VALUES ('library.manage');
+INSERT INTO access_role_capability (role, capability) VALUES ('administrator', 'library.manage');`},
 }}
 
 var statements = fstest.MapFS{
@@ -118,7 +123,7 @@ func emptyIn(t *testing.T, form access.Form) *world {
 		sess:  db.Session(),
 		store: access.New(postgres.Dialect{}, form),
 		stmts: catalog.MustCompile(statements, "statements", postgres.Dialect{}),
-		ids:   map[string]uuid.UUID{},
+		ids:   map[string]uuid.UUID{service: uuid.MustParse(access.ServiceResource)},
 	}
 }
 
@@ -165,7 +170,10 @@ func (w *world) must(t *testing.T, fn func(*sqlate.Tx) error) {
 
 type held struct{ role, on string }
 
-const everywhere = ""
+const (
+	everywhere = ""
+	service    = "service"
+)
 
 func (w *world) subject(t *testing.T, kind access.Kind, grants ...held) uuid.UUID {
 	t.Helper()
@@ -616,8 +624,8 @@ func TestAddSubject_Refusals(t *testing.T) {
 		want    error
 	}{
 		"an ID in use":    {access.Subject{ID: taken, Kind: access.Machine}, access.ErrSubjectExists},
-		"an unknown kind": {access.Subject{ID: uuid.New(), Kind: "robot"}, sqlate.ErrCheckViolation},
-		"no kind":         {access.Subject{ID: uuid.New()}, sqlate.ErrCheckViolation},
+		"an unknown kind": {access.Subject{ID: uuid.New(), Kind: "robot"}, access.ErrKindRefused},
+		"no kind":         {access.Subject{ID: uuid.New()}, access.ErrKindRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := w.run(t, func(tx *sqlate.Tx) error { return w.store.AddSubject(t.Context(), tx, tc.subject) })
@@ -721,6 +729,14 @@ func TestAddGrant_Refusals(t *testing.T) {
 
 func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 	w := empty(t)
+	tables := []string{
+		"access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant",
+		"access_label_set", "access_label", "access_subject_label", "access_resource_label",
+	}
+	before := map[string]int{}
+	for _, table := range tables {
+		before[table] = w.count(t, table)
+	}
 	abandoned := errors.New("abandoned")
 	subject, group, resource := uuid.New(), uuid.New(), uuid.New()
 	w.ids["room"] = resource
@@ -746,12 +762,9 @@ func TestStore_RowsRollBackWithTheCaller(t *testing.T) {
 	if !errors.Is(err, abandoned) {
 		t.Fatalf("error = %v, want the caller's", err)
 	}
-	for _, table := range []string{
-		"access_subject", "access_membership", "access_group_closure", "access_resource", "access_resource_closure", "access_grant",
-		"access_label_set", "access_label", "access_subject_label", "access_resource_label",
-	} {
-		if n := w.count(t, table); n != 0 {
-			t.Errorf("%s holds %d rows after the rollback, want none", table, n)
+	for _, table := range tables {
+		if n := w.count(t, table); n != before[table] {
+			t.Errorf("%s holds %d rows after the rollback, want the %d before it", table, n, before[table])
 		}
 	}
 }

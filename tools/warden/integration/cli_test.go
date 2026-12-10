@@ -74,3 +74,30 @@ func TestCLI_NoCaller(t *testing.T) {
 		t.Errorf("stdout = %q, want empty", res.Stdout)
 	}
 }
+
+func TestCLI_AccessHelpListsSubjectAndGroup(t *testing.T) {
+	res := integration.Run(t, "access")
+
+	if res.Code != process.ExitUsage {
+		t.Errorf("code = %d, want %d; stderr = %q", res.Code, process.ExitUsage, res.Stderr)
+	}
+	for _, noun := range []string{"subject", "group"} {
+		if !strings.Contains(res.Stdout, noun) {
+			t.Errorf("stdout = %q, want the access help listing %s", res.Stdout, noun)
+		}
+	}
+}
+
+func TestCLI_AnUnknownKindIsAUsageError(t *testing.T) {
+	res := integration.Run(t, "access", "subject", "create", "--kind", "person", "--as", "0198c5a0-0000-7000-8000-000000000001")
+
+	if res.Code != process.ExitUsage {
+		t.Errorf("code = %d, want %d", res.Code, process.ExitUsage)
+	}
+	if want := `--kind "person" is not human, machine, or group`; !strings.Contains(res.Stderr, want) {
+		t.Errorf("stderr = %q, want it to contain %q", res.Stderr, want)
+	}
+	if res.Stdout != "" {
+		t.Errorf("stdout = %q, want empty", res.Stdout)
+	}
+}

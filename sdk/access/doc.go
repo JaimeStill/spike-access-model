@@ -11,6 +11,12 @@
 //     under [Namespace]. Its one pattern, scope, is the predicate.
 //   - [Form], [Recursive] or [Closure]: how nested groups are followed,
 //     given to both [Patterns] and [New].
+//   - [ServiceResource]: the ID of the service resource, which stands for
+//     the whole service.
+//   - [Manager], built by [NewManager] over a Store and the management
+//     capability's name: the management commands, [Manager.CreateSubject],
+//     and lists, [Manager.Subjects], each authorized by the scope pattern.
+//   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
 //     [Store.AddMembership], [Store.AddLabelSet], [Store.AddLabel],
@@ -46,6 +52,9 @@
 //   - [ErrModeRefused]: a label set whose mode is neither all nor any.
 //   - [ErrLabelSetMissing] and [ErrLabelMissing]: a label, or a subject's
 //     or a resource's label, that names what doesn't exist.
+//   - [ErrKindRefused]: a subject whose kind is none of the three.
+//   - [ErrTargetRefused]: a grant or a label on the service resource.
+//   - [ErrRefused]: a management command the caller may not run.
 //
 // # The decision
 //
@@ -68,4 +77,11 @@
 //
 // The statement then takes two more parameters: access_subject, the
 // subject's UUID, and access_capability, the capability's name.
+//
+// # Management
+//
+// What isn't a resource, such as the subjects, is managed service-wide: a
+// [Manager] tests the scope pattern on [ServiceResource] under the
+// management capability, which the service names and its role grants
+// service-wide. The package names no capability of its own.
 package access

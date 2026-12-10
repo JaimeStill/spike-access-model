@@ -11,7 +11,9 @@ import (
 	"github.com/standards-lab/go-core/process"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 
+	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/integration"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const (
@@ -166,7 +168,8 @@ func TestSeed_TwoInstancesSeedAnEmptyDatabaseOnce(t *testing.T) {
 func TestSeed_TheBaseConfigurationAppliesNone(t *testing.T) {
 	db := integration.Database(t)
 	integration.Start(t, integration.Options{Database: db})
-	assertStored(t, db, everyColumn, nil)
+	migrated := pgtest.Migrated(t, integration.DSNEnv, integration.DatabasePrefix, access.Migrations(), data.Migrations())
+	assertStored(t, db, everyColumn, stored(t, migrated, everyColumn))
 }
 
 func TestSeed_TheEnvironmentNamesTheState(t *testing.T) {

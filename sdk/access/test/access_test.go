@@ -158,6 +158,15 @@ func TestStore_ARefusalItsCheckFindsWritesNothing(t *testing.T) {
 			[]sqltest.Response{unlocked, membershipState(true, true, false)}, access.ErrMembershipMissing},
 		"the removal of a label the subject doesn't hold": {func(tx *sqlate.Tx) error { return store.RemoveSubjectLabel(t.Context(), tx, label) },
 			[]sqltest.Response{subjectLabelState(true, true, false)}, access.ErrSubjectLabelMissing},
+		"a subject of an unknown kind": {func(tx *sqlate.Tx) error {
+			return store.AddSubject(t.Context(), tx, access.Subject{ID: uuid.New(), Kind: "robot"})
+		}, nil, access.ErrKindRefused},
+		"a grant on the service resource": {func(tx *sqlate.Tx) error {
+			return store.AddGrant(t.Context(), tx, access.Grant{SubjectID: uuid.New(), Role: "reader", ResourceID: new(uuid.MustParse(access.ServiceResource))})
+		}, nil, access.ErrTargetRefused},
+		"a label on the service resource": {func(tx *sqlate.Tx) error {
+			return store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: uuid.MustParse(access.ServiceResource), Label: "hr"})
+		}, nil, access.ErrTargetRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pool, rec := sqltest.Open(t, tc.responses...)

@@ -153,7 +153,7 @@ func TestScope_ALabeledContainerBlocksNothingBeneathIt(t *testing.T) {
 		}{
 			"granted the labeled container": {"east", beneath},
 			"granted its ancestor":          {"library", library},
-			"service-wide":                  {everywhere, append([]string{"archive", "ledger", "loose page"}, library...)},
+			"service-wide":                  {everywhere, append([]string{"archive", "ledger", "loose page", service}, library...)},
 		} {
 			t.Run(name, func(t *testing.T) {
 				subject := w.subject(t, access.Human, held{"reader", tc.on})

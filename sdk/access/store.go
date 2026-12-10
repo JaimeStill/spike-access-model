@@ -22,7 +22,8 @@ var statementFiles embed.FS
 // aborts that transaction: [Store.AddSubject]'s and [Store.AddResource]'s,
 // and a row another transaction changes between a check and its write.
 // Every other method checks before it writes, and its refusals leave the
-// transaction usable.
+// transaction usable. It also holds the statements a [Manager] authorizes
+// and lists with, so [Store.Verify] covers them.
 type Store struct {
 	stmts              *query.Statements
 	addSubject         query.Statement
@@ -49,6 +50,8 @@ type Store struct {
 	removeSubjectLabel query.Statement
 	resourceLabelState query.Rows[resourceLabelState]
 	addResourceLabel   query.Statement
+	manages            query.Rows[bool]
+	subjectView        query.Projection[Subject]
 }
 
 type grantState struct {
@@ -83,15 +86,16 @@ type resourceLabelState struct {
 
 var cycleChecks = map[Form]string{Recursive: "closes_cycle", Closure: "closes_cycle_in_closure"}
 
-// New compiles the package's statements for dialect, checking cycles the
-// way form does. It performs no I/O. A form other than [Recursive] or
+// New compiles the package's statements for dialect against a catalog of
+// query.Patterns and [Patterns] in form, checking cycles the way form does.
+// It performs no I/O. A form other than [Recursive] or
 // [Closure] is a wiring defect and panics.
 func New(dialect sqlate.Dialect, form Form) *Store {
 	cycleCheck, ok := cycleChecks[form]
 	if !ok {
 		panic(fmt.Sprintf("access: no form %q", form))
 	}
-	stmts := query.MustCatalog().MustCompile(statementFiles, "statements", dialect)
+	stmts := query.MustCatalog(query.Patterns(), Patterns(form)).MustCompile(statementFiles, "statements", dialect)
 	return &Store{
 		stmts:              stmts,
 		addSubject:         stmts.Statement("add_subject"),
@@ -118,19 +122,28 @@ func New(dialect sqlate.Dialect, form Form) *Store {
 		removeSubjectLabel: stmts.Statement("remove_subject_label"),
 		resourceLabelState: stmts.Statement("resource_label_state").Scan(query.Scanner[resourceLabelState]()),
 		addResourceLabel:   stmts.Statement("add_resource_label"),
+		manages:            stmts.Statement("manages").Scan(query.Scalar[bool]),
+		subjectView:        stmts.Statement("subject_view").Project(scanSubject),
 	}
 }
 
-// Verify prepares every statement against the schema sess reaches and joins
-// the failures, each naming its statement.
+// Verify prepares every statement against the schema sess reaches, checks
+// each read model's declared fields against its columns, and joins the
+// failures, each naming its statement.
 func (s *Store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return s.stmts.Verify(ctx, sess)
+	return query.Verify(ctx, sess, s.stmts, s.subjectView)
 }
 
 // AddSubject adds a subject, and a group's pair with itself in the group
-// closure. An ID already in use is [ErrSubjectExists], and a kind other
-// than [Human], [Machine], or [Group] is sqlate.ErrCheckViolation.
+// closure. A kind other than [Human], [Machine], or [Group] is
+// [ErrKindRefused], found before any statement, which leaves the
+// transaction usable; an ID already in use is [ErrSubjectExists].
 func (s *Store) AddSubject(ctx context.Context, tx *sqlate.Tx, subject Subject) error {
+	switch subject.Kind {
+	case Human, Machine, Group:
+	default:
+		return ErrKindRefused
+	}
 	args := query.Args{"id": subject.ID.String(), "kind": string(subject.Kind)}
 	if _, err := s.addSubject.Exec(ctx, tx, args); err != nil {
 		return classify(err)
@@ -161,14 +174,18 @@ func (s *Store) AddResource(ctx context.Context, tx *sqlate.Tx, resource Resourc
 	return classify(err)
 }
 
-// AddGrant adds a grant. It validates before it writes, the references
-// first: a subject that does not exist is [ErrSubjectMissing], then a role
+// AddGrant adds a grant. It validates before it writes: a grant on
+// [ServiceResource] is [ErrTargetRefused], found before any statement, and
+// then the references: a subject that does not exist is [ErrSubjectMissing], then a role
 // that does not exist is [ErrRoleMissing], then a resource that does not
 // exist is [ErrResourceMissing], and then a grant the subject already
 // holds is [ErrGrantExists]; each refusal writes nothing and leaves the
 // transaction usable. A row another transaction changes between the check
 // and the write is refused by the database, which aborts the transaction.
 func (s *Store) AddGrant(ctx context.Context, tx *sqlate.Tx, grant Grant) error {
+	if grant.ResourceID != nil && grant.ResourceID.String() == ServiceResource {
+		return ErrTargetRefused
+	}
 	args := grantArgs(grant)
 	state, err := s.grantState.One(ctx, tx, args)
 	switch {
@@ -394,14 +411,18 @@ func (s *Store) RemoveSubjectLabel(ctx context.Context, tx *sqlate.Tx, label Sub
 // AddResourceLabel puts a label on a resource. From the next statement
 // that reads it, the scope pattern selects the resource only for a subject
 // that passes the label's set, and selects what lies beneath the resource
-// as before. It validates before it writes, the references first: a
-// resource that does not exist is [ErrResourceMissing], then a label that
+// as before. It validates before it writes: [ServiceResource] is
+// [ErrTargetRefused], found before any statement, and then the references:
+// a resource that does not exist is [ErrResourceMissing], then a label that
 // does not exist is [ErrLabelMissing], and then a label the resource
 // already includes is [ErrResourceLabelExists]; each refusal writes nothing
 // and leaves the transaction usable. A row another transaction changes
 // between the check and the write is refused by the database, which aborts
 // the transaction.
 func (s *Store) AddResourceLabel(ctx context.Context, tx *sqlate.Tx, label ResourceLabel) error {
+	if label.ResourceID.String() == ServiceResource {
+		return ErrTargetRefused
+	}
 	args := query.Args{"resource_id": label.ResourceID.String(), "label": label.Label}
 	state, err := s.resourceLabelState.One(ctx, tx, args)
 	switch {

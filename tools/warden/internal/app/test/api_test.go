@@ -149,6 +149,20 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 			method: "PUT", path: "/api/documents/" + otherID + "/labels/r&d%2Feast%20%25",
 			stdout: "added label \"r&d/east %\" to document " + otherID + "\n",
 		},
+		"access subject create": {
+			args: []string{"access", "subject", "create", "--kind", "machine"}, status: 201, reply: `{"id":"` + otherID + `","kind":"machine"}`,
+			method: "POST", path: "/api/subjects", body: `{"kind":"machine"}`,
+			stdout: "created machine " + otherID + "\n",
+		},
+		"access subject list": {
+			args: []string{"access", "subject", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/subjects", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access group create": {
+			args: []string{"access", "group", "create"}, status: 201, reply: `{"id":"` + otherID + `","kind":"group"}`,
+			method: "POST", path: "/api/subjects", body: `{"kind":"group"}`,
+			stdout: "created group " + otherID + "\n",
+		},
 		"document label remove, a label of dots": {
 			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
@@ -204,6 +218,15 @@ func TestAPI_ListsSendTheReadFlags(t *testing.T) {
 	})
 	t.Run("two units' documents", func(t *testing.T) {
 		expectQuery(t, []string{"document", "list", "--unit", unitID, "--unit", otherID}, "unit_id="+unitID+"&unit_id="+otherID)
+	})
+	t.Run("one kind of subject", func(t *testing.T) {
+		expectQuery(t, []string{"access", "subject", "list", "--kind", "human", "--size", "2"}, "kind=human&size=2")
+	})
+	t.Run("two kinds of subject", func(t *testing.T) {
+		expectQuery(t, []string{"access", "subject", "list", "--kind", "human", "--kind", "machine"}, "kind=human&kind=machine")
+	})
+	t.Run("groups", func(t *testing.T) {
+		expectQuery(t, []string{"access", "group", "list", "--sort", "-id", "--page", "2"}, "kind=group&page=2&sort=-id")
 	})
 }
 
@@ -281,6 +304,12 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{`--filter "name" must be`, []string{"unit", "list", "--filter", "name"}},
 		{`--filter "=a" must be`, []string{"unit", "list", "--filter", "=a"}},
 		{`--filter "page=2" names no field; use --page`, []string{"unit", "list", "--filter", "page=2"}},
+		{"required flag", []string{"access", "subject", "create"}},
+		{`--kind "person" is not human, machine, or group`, []string{"access", "subject", "create", "--kind", "person"}},
+		{`--kind "" is not human, machine, or group`, []string{"access", "subject", "create", "--kind", ""}},
+		{`--kind "robot" is not human, machine, or group`, []string{"access", "subject", "list", "--kind", "robot"}},
+		{"group list lists groups alone", []string{"access", "group", "list", "--filter", "kind=human"}},
+		{"unknown command", []string{"access", "subject", "delete"}},
 	} {
 		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
 			s := serve(t, http.StatusOK, "application/json", `{}`)
@@ -326,6 +355,10 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"document", "label", "list", otherID},
 			{"document", "label", "add", otherID, "hr"},
 			{"document", "label", "remove", otherID, "hr"},
+			{"access", "subject", "create", "--kind", "human"},
+			{"access", "subject", "list"},
+			{"access", "group", "create"},
+			{"access", "group", "list"},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -434,6 +467,11 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"document", "label", "add", otherID, "hr"}, http.StatusBadRequest,
 			`{"status":400,"detail":"invalid command: label must be UTF-8 and hold no NUL character"}`,
 			"warden document label add: 400 Bad Request: invalid command: label must be UTF-8 and hold no NUL character\n",
+		},
+		"a caller who may not manage access": {
+			[]string{"access", "subject", "create", "--kind", "human"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access subject create: 403 Forbidden: the caller may not manage access\n",
 		},
 		"no detail": {
 			[]string{"unit", "get", unitID}, http.StatusNotFound,
