@@ -115,7 +115,7 @@ Two-way. No release; the new migrations have down migrations, and the spike's da
 
 ## Progress
 
-slices 7/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards ✓ · spec ✓ (no gaps) · editor ✓
 
 ## Decisions
 
@@ -131,10 +131,9 @@ slices 7/7 committed · standards — · spec — · editor —
 - grants: a caller ID with no subject row is a caller with no grants; rejected a per-request lookup and the 403 `auth-strategy.md` §3 gives an unlinked subject; `answer` reports it.
 - grants: sqlate includes take no arguments, so the published predicate can't depend on a table alias, as the sample in the coordinator's `docs/auth-strategy.md` §2 does; `answer` reports it for go-auth.
 - grants: the predicate is three `UNION ALL` branches, fastest for narrow readers in single runs at 200,000 resources (0.1 to 0.5 ms a list) and slowest service-wide (about 330 ms); rejected one `OR` (about 130 ms service-wide, 40 ms narrow), distinct `UNION` (about 150 ms, 25 to 29 ms), and a correlated `EXISTS` (over 60 s at 10,000 direct grants); `measurement` looks at the service-wide list first.
-- grants: the seeder looks up subjects, resources, and grants in `sdk/access`'s tables itself, because `AddSubject` and `AddResource` refuse an existing ID, which aborts the transaction, and `AddGrant` doesn't say whether it added a row; `answer` may report it for go-auth.
+- grants: the seeder looks each row up in `sdk/access`'s tables before adding it, because `AddSubject` and `AddResource` refuse an existing ID through a constraint, which aborts the transaction; `answer` may report it for go-auth.
 - grants: the check proves that each statement over a domain table includes the predicate, not that the predicate decides, so `WHERE 1=1 OR id IN (...)` passes; it treats any table or CTE not named `access_*` as a domain table, and exempts a statement containing `ON CONFLICT (id) DO NOTHING`, for the seeds; it covers creates and the rename as well as read models, which the `sqlint` check `auth-strategy.md` §4 plans does not; `answer` may report it.
 - grants: the database doesn't refuse a root unit whose resource has a parent, so if `dataset` inserts rows without the service's create, it must keep the two parents equal itself.
-- grants: an empty page past the first has no total, by sqlate's rule, and `dataset`'s expected totals must allow for it.
 - groups: a group is a third subject kind, so the grant table's one subject column holds people, machines, and groups; rejected a group table, which needs a second nullable holder column wherever a group can hold; departs from `auth-strategy.md` §3's two kinds; `answer` reports it.
 - groups: a membership that would form a cycle is refused, because SpiceDB doesn't support cycles; `spicedb` relies on the data having none.
 - groups: the group closure lists only groups within groups, and reads join the caller's direct memberships to it; rejected listing every person and machine under each group, which simplifies reads but makes nesting a large group write a row per member; `measurement` times this design.
@@ -146,12 +145,10 @@ slices 7/7 committed · standards — · spec — · editor —
 - labels: the label step sits inside `access.scope` after `held`, word for word in both forms, so it blocks every capability in every statement including the predicate; rejected a second pattern beside scope, which walks memberships twice; `measurement` times labels within the predicate.
 - labels: a caller holds its own labels and those of every group containing it at any depth; `dataset`'s expected results and `spicedb`'s schema follow the same rule.
 - labels: a document's labels change through `PUT` and `DELETE /api/documents/{id}/labels/{label}`, with no version, under `spike.document.label`; a refused caller gets 404, and an unknown label, a label already included, or one not included gets 409 only for a caller who may label; rejected replacing the whole list under If-Match.
-- labels: every command validates before it writes, and adding a row that already exists fails validation with its own error, never a silent no-op; `management` and `sharing` follow it.
-- labels: `AddGrant` and `AddMembership` still leave an existing row as it is with no error, so the seeder checks each grant and membership first (`data/statements/has_*.sql`); both owe the validate-first refusal, which `management` adds when its routes expose them.
+- labels: every command validates before it writes, and adding a row that already exists fails validation with its own error, never a silent no-op; `sharing` follows it.
 - labels: `labeler` and `operator` hold `spike.document.label`, and `editor` and the roles `sharing` gives `share` don't, so a sharer can't remove a blocking label; a labeler needn't hold a label to change it.
-- labels: a labeler can add a label no caller holds and hide a document from every caller, the service-wide operator included, and no route undoes it (labels block every capability, and a labeler needn't hold a label); `management` must give an administrator a way back, such as granting itself the label through its held-label routes; `answer` reports it.
-- labels: label sets, labels, and held labels come from the seed and sdk/access's Go functions until `management` adds their routes; the document-label routes emit nothing until `events`.
-- labels: `management` is its own task after `labels`: a package beside sdk/access imports go-web-sdk and publishes a route group any service mounts for subjects, groups, memberships, grants, and labels; sdk/access keeps to the standard library and sqlate; the same predicate authorizes it, on the resource or an ancestor, or service-wide for what isn't a resource; rejected each service writing its own routes, and an unauthorized `/admin` mount.
+- labels: a labeler can add a label no caller holds and hide a document from every caller, the service-wide operator included, because labels block every capability and a labeler needn't hold a label; the held-label routes are the way back (`management` below); `answer` reports it.
+- labels: the document-label routes and the management routes emit nothing until `events`.
 - labels: `events` is its own task after `management` and before `sharing`: the management route group and the service's access-changing routes emit one event per command through go-messaging's outbox in the command's transaction, for listening clients; sdk/access emits nothing; meets `auth-strategy.md` §9.
 - labels: in the `spicedb` version SpiceDB alone holds grants, memberships, and labels, written by the service's own management routes and never managed directly; only resource containment is written to both stores; it measures that write and lists and totals through LookupResources; rejected SpiceDB as a copy following events, which builds in the dual write; `answer` reports that access management stays per service either way.
 - labels: access-change events keep one contract whichever store holds access data: the SQL engine emits them through go-messaging's outbox in the command's transaction, and the `spicedb` version emits the same events from a relay that follows SpiceDB's Watch API, so only committed changes emit and none is lost; rejected emitting from the route after a SpiceDB write, which loses the event on a crash between the two; `management` keeps its writes behind one boundary that `spicedb` can swap.
@@ -161,7 +158,7 @@ slices 7/7 committed · standards — · spec — · editor —
 - management: a fixed service resource in `sdk/access`, checked through `access.scope`, decides service-wide authority for what isn't a resource, and can't take a grant or a label; `measurement` times the check with the root unit create.
 - management: one management capability, named by the service and passed in (`spike.access.manage` here), held by the role `administrator` alone; `sdk/access` names no capability; `dataset` and `spicedb` model the role.
 - management: a refused manager gets 404 on a grant route naming a resource and 403 on service-wide routes; conflicts get 409 only for a caller who may manage the target; lists refuse with an empty page; `sharing` follows the 404 rule.
-- management: the way back is the held-label routes; the label step has no exception; rejected an override route.
+- management: labels block the management capability as they block every capability, with no exception, so a service-wide administrator sees and changes the grants on a labeled resource only while it holds the resource's labels; the way back is the held-label routes, through which it gives itself or a labeler those labels; service-wide management is never blocked, because the service resource takes no label; rejected an override route; `answer` reports it.
 - management: management removes grants, memberships, and held labels and deletes no subject, group, label set, or label; rejected deletes, for their cascades; removing an absent row is refused.
 - management: subjects are created with a UUIDv7 the service generates, in all three kinds, so `spicedb` and warden create callers through the routes.
 

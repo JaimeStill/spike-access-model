@@ -3,9 +3,9 @@
 **Result:** subjects, groups, memberships, grants, label sets, labels, and held labels are managed
 through routes the same predicate authorizes. Each command checks the caller with `access.scope`
 before it reads anything else, and each list includes `access.scope` in its statement, so no Go code
-filters rows after a query. Labels block the management capability like every other: a service-wide
-administrator manages grants on a labeled resource only by holding its labels, and that is the way
-back from a label nobody holds.
+filters rows after a query. Labels block the management capability as they block every other: a
+service-wide administrator manages the grants on a labeled resource only while it holds the
+resource's labels, and giving itself those labels is the way back from a label nobody holds.
 
 ## Two packages
 
@@ -74,10 +74,10 @@ and carries its total. `warden access` has one command for each route: `subject`
 
 ## What a refused caller gets
 
-- **A service-wide command** gets `403 Forbidden` with the detail "the caller may not manage
-  access" from a caller who may not manage service-wide.
-- **A grant command that names a resource** gets `404 Not Found`, as for a resource that doesn't
-  exist, from a caller who may not manage that resource. A service-wide grant command gets `403`.
+- **A service-wide command** from a caller who may not manage service-wide gets `403 Forbidden`
+  with the detail "the caller may not manage access".
+- **A grant command that names a resource** from a caller who may not manage that resource gets
+  `404 Not Found`, as for a resource that doesn't exist. A service-wide grant command gets `403`.
 - **A conflict** gets `409 Conflict` with its own detail, and only a caller who may manage ever gets
   one, because the check of the caller comes first: a missing subject, role, group, label set, or
   label; a row that already exists; a removal of a row that isn't there; a membership in what isn't
@@ -85,7 +85,7 @@ and carries its total. `warden access` has one command for each route: `subject`
 - **A list** the caller may not read is an empty page with a total of `0`.
 - **A malformed request** gets `400`: a path ID or resource that isn't one UUID, a body or query the
   routes can't take, a kind other than `human`, `machine`, or `group`, a mode other than `all` or
-  `any`, and a name that can't be stored as text and name one path segment. A database that can't
+  `any`, and a name that can't be stored as text or used as one path segment. A database that can't
   be reached gets `503`.
 
 A refusal writes nothing.
@@ -94,15 +94,15 @@ A refusal writes nothing.
 
 A labeler needn't hold a label it adds. When it adds one nobody holds, the label step blocks every
 caller, under every capability, so the document is missing from every list, total, single read, and
-command, for the service-wide operator too. The management capability is one of them: the grants on
-the document leave the administrator's grant list, and a grant on the document gets `404`, as for a
-document that doesn't exist. No route removes a resource's labels without the label step, and a new
-grant, service-wide included, doesn't pass a label.
+command, for the service-wide operator too. The label blocks the management capability as well: the
+grants on the document leave the administrator's grant list, and a grant on the document gets `404`,
+as for a document that doesn't exist. No route removes a resource's labels without the label step,
+and a new grant, service-wide included, doesn't pass a label.
 
 The held-label routes are service-wide, and the service resource takes no label, so the
-administrator still gives labels. Once it holds the label, it manages the grants on the document
-again. Once a labeler holding a grant with `spike.document.label` on the document holds it, the
-labeler reads the document and takes the label off through
+administrator can still give labels. Once it holds the label, it manages the grants on the document
+again. Once it gives the label to a labeler whose grant on the document carries
+`spike.document.label`, the labeler reads the document and takes the label off through
 `DELETE /api/documents/{id}/labels/{label}`, and every caller whose grants reach the document reads
 it again.
 

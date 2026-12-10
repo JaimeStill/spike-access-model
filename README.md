@@ -52,10 +52,9 @@ ivan=5eed0001-0000-4000-8000-000000000015
 
 Each grant gives its caller a role. A reader reads units and documents, an editor also creates and
 renames documents, and an operator also creates units and changes documents' labels. A labeler reads
-units and documents and changes documents' labels. An administrator manages access, such as
-creating subjects, and reads nothing. A grant on a unit covers the unit and
-everything beneath it. A grant to a group covers its members, and the members of any group inside
-it:
+units and documents and changes documents' labels. An administrator manages access and reads no unit
+or document. A grant on a unit covers the unit and everything beneath it. A grant to a group covers
+its members, and the members of any group inside it:
 
 | Caller | Grants |
 |---|---|
