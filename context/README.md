@@ -72,8 +72,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate
 - **warden** (built): the CLI with one command per route of the service's API, its own module at
   [`tools/warden`](../tools/warden/)
-- **dataset** (planned): the generated data at both sizes, and the expected results computed
-  independently of the SQL
+- **dataset** (built): the generated data at 100,000 and 1 million documents, in
+  [`dataset`](../dataset/), with the evaluator that computes the expected lists without SQL, the
+  loader, and the command behind `mise run db:load`, [`cmd/dataset`](../cmd/dataset/):
+  [Every list matches](../docs/expected-lists.md)
 - **measurement** (planned): latency and query plans by kind of reader
 - **spicedb** (planned): the SpiceDB version, the only store of grants, memberships, and labels,
   loaded from the same generated data

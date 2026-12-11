@@ -27,9 +27,8 @@ mise run serve
 
 The `access.form` setting chooses how the service follows groups nested in groups: `recursive`, the
 default, walks the memberships with a recursive query, and `closure` reads a table of groups within
-groups. `APP_ACCESS_FORM` overrides it, as in `APP_ACCESS_FORM=closure mise run serve`. Both forms
-read the same database and give the same answers. [Nested groups](docs/nested-groups.md) explains
-both.
+groups. `APP_ACCESS_FORM` overrides it. Both forms read the same database and give the same answers.
+[Nested groups](docs/nested-groups.md) explains both.
 
 In a second terminal at the root, build `warden` and set a variable to each caller's ID. The
 `--as` flag names a command's caller:
@@ -212,7 +211,7 @@ bin/warden unit create --name Contoso --as "$carol"
 ```
 
 `bin/warden --help` lists the commands. The service logs a `caller` record for each request. These
-pages explain these answers and what proves them:
+pages explain the answers and what proves them:
 
 - [One predicate decides](docs/one-predicate.md)
 - [Nested groups](docs/nested-groups.md)
@@ -220,6 +219,7 @@ pages explain these answers and what proves them:
 - [Access management](docs/access-management.md), where Ivan manages access
 - [Access-change events](docs/access-events.md), where Ivan follows the events
 - [Sharing](docs/sharing.md)
+- [Every list matches](docs/expected-lists.md)
 
 ### Serve the generated data
 
@@ -231,15 +231,15 @@ mise run db:load 1m
 ```
 
 Loading a size again replaces its database and no other, and clears what an interrupted load left.
-It refuses while a service or client is connected to that database.
+It refuses while anything is connected to that database.
 
-Stop the service, then serve one:
+Stop the service, then serve one without the `demo` rows:
 
 ```sh
 mise run serve:dataset 100k
 ```
 
-This task adds no `demo` rows; `mise run serve` would.
+[List as a generated reader](docs/expected-lists.md#list-as-a-generated-reader) gives callers' IDs.
 
 ### Clean up
 
@@ -259,6 +259,7 @@ mise run check
 mise run integration
 ```
 
-The check builds, lints, and tests the code, and needs no database or NATS. The integration task
-needs Docker: it tests the built commands on a throwaway PostgreSQL and NATS, which it always
-removes. With no CI, run both and the [full-size proof](docs/expected-lists.md).
+The check builds, lints, and tests the code without a database or NATS. The integration task needs
+Docker: it tests `sdk/access` and the built commands on a throwaway PostgreSQL and NATS, which it
+always removes. The spike has no CI: run both, and the
+[full-size proof](docs/expected-lists.md#run-the-full-size-proof).
