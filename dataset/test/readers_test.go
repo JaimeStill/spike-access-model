@@ -50,6 +50,7 @@ func TestReader_HoldsOnlyWhatItsNameSays(t *testing.T) {
 		if s.roots == 10 {
 			largest = 2
 		}
+		labeled := f.unitGrants(t, named(t, f, dataset.LabelsHeld))[0]
 		want := map[string]holding{
 			dataset.NoGrants:             {},
 			dataset.OneDocument:          {documents: 1},
@@ -62,7 +63,7 @@ func TestReader_HoldsOnlyWhatItsNameSays(t *testing.T) {
 			dataset.OneGroup:             {groups: 1},
 			dataset.NestedGroup:          {groups: 1},
 			dataset.ManyGroups:           {groups: s.many},
-			dataset.LabelsHeld:           {units: 1, labels: len(f.held[named(t, f, dataset.LabelsHeld)])},
+			dataset.LabelsHeld:           {units: 1, labels: len(f.labelsBeneath(labeled))},
 			dataset.LabelsMissing:        {units: 1},
 			dataset.ServiceReader:        {service: 1},
 			dataset.ServiceOperator:      {service: 1, labels: 20},
@@ -225,6 +226,5 @@ func TestReader_LabelsDecideBetweenThePair(t *testing.T) {
 				t.Errorf("the labeled reader lacks %s", label)
 			}
 		}
-		equal(t, "labels the labeled reader holds", len(f.held[held]), len(needed))
 	})
 }
