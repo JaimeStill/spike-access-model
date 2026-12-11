@@ -9,11 +9,12 @@ cursor with no gap and no duplicate. Any other caller gets `403`.
 
 ## What emits
 
-Fourteen routes emit, one event per command, in the transaction that makes the change true:
+Sixteen routes emit, one event per command, in the transaction that makes the change true:
 
-- **The domains:** unit create, document create, document rename, and a document label's put and
-  delete. A label change checks the caller and the label, writes, and emits in one transaction, as
-  does a rename's guarded write.
+- **The domains:** unit create, document create, document rename, a document label's put and
+  delete, and a document share's put and delete. A label change checks the caller and the label,
+  writes, and emits in one transaction, as does a rename's guarded write. A share and a revoke emit
+  the grant kinds the management grant routes emit, as [Sharing](sharing.md) describes.
 - **The management routes:** subject create, membership add and remove, held-label give and take,
   grant add and remove, label-set create, and label create.
 

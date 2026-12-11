@@ -144,18 +144,19 @@ or published.
 
 ## Progress
 
-slices 0/3 committed · standards — · spec — · editor —
+slices 3/3 committed · standards ✓ · spec ✓ (no gaps) · editor ✓
+- slice 1: Share and Revoke take subject, role, and resource, not a `Grant`, so a nil resource can't give a service-wide grant; `NewManager` panics on an empty share capability or shareable set.
+- slice 2: the route's document check applies the scope with share, as the scope check requires of every domain statement, so share runs the scope twice; the Payroll test adds a Finance `editor` grant, since no demo caller can share Payroll; sdk/accessweb exports `RaiseGrant`, which the management routes use too.
 
 ## Decisions
 
 - setup: `sdk/access` owns the `access_resource` table, whose IDs units and documents reuse, and one grant table references it; rejected a grant table per domain, which ties sharing and labels to each domain's tables; departs from the `unit_grant` table in `auth-strategy.md` §3; `answer` reports it.
-- setup: share and revoke need the `share` capability, and changing a document's labels needs the separate `label` capability, so a sharer can't remove the label that blocks a reader.
 - setup: 1 million documents, also measured at 100,000, with no pass bar beforehand; the architect sets any limits from `measurement`'s results.
 - foundation: `Dev-Subject` holds the subject's UUID; rejected a readable name, which needs a unique column and a lookup on every request, adding to the measured latency.
 - foundation: renaming a document is the one guarded command; rejected moves and deletes, whose cycle checks and cleanup no evidence item asks for.
 - grants: `sdk/access` stores each resource's parent and the ancestor closure, and publishes the whole predicate; departs from `auth-strategy.md` §2 and §5, where each service writes the containment test over its own hierarchy; `answer` reports it.
 - grants: the scope predicate decides alone, so a caller with no grants gets empty lists and 404s; departs from `auth-strategy.md` §2, whose capability check answers 403 before the statement; rejected for its query on every request, so it stays untested, and `answer` says so.
-- grants: a caller who can read a document but not run a command on it gets 404, and `sharing` follows it for share and revoke; rejected 403, which needs a second copy of the predicate under another parameter name.
+- grants: a caller who can read a document but not run a command on it gets 404; rejected 403, which needs a second copy of the predicate under another parameter name.
 - grants: a create outside the caller's scope gets the missing unit's 409, and only a root unit's create gets 403, from the same predicate with no parent; `auth-strategy.md` §2 gives no outcome for a create; `answer` reports it.
 - grants: a caller ID with no subject row is a caller with no grants; rejected a per-request lookup and the 403 `auth-strategy.md` §3 gives an unlinked subject; `answer` reports it.
 - grants: sqlate includes take no arguments, so the published predicate can't depend on a table alias, as the sample in the coordinator's `docs/auth-strategy.md` §2 does; `answer` reports it for go-auth.
@@ -174,8 +175,7 @@ slices 0/3 committed · standards — · spec — · editor —
 - labels: the label step sits inside `access.scope` after `held`, word for word in both forms, so it blocks every capability in every statement including the predicate; rejected a second pattern beside scope, which walks memberships twice; `measurement` times labels within the predicate.
 - labels: a caller holds its own labels and those of every group containing it at any depth; `dataset`'s expected results and `spicedb`'s schema follow the same rule.
 - labels: a document's labels change through `PUT` and `DELETE /api/documents/{id}/labels/{label}`, with no version, under `spike.document.label`; a refused caller gets 404, and an unknown label, a label already included, or one not included gets 409 only for a caller who may label; rejected replacing the whole list under If-Match.
-- labels: every command validates before it writes, and adding a row that already exists fails validation with its own error, never a silent no-op; `sharing` follows it.
-- labels: `labeler` and `operator` hold `spike.document.label`, and `editor`, which holds `spike.document.share`, doesn't, so an editor who shares can't remove a blocking label; `operator` holds both, and sharing gives it no way past a label it couldn't already remove; a labeler needn't hold a label to change it.
+- labels: every command validates before it writes, and adding a row that already exists fails validation with its own error, never a silent no-op.
 - labels: a labeler can add a label no caller holds and hide a document from every caller, the service-wide operator included, because labels block every capability and a labeler needn't hold a label; the held-label routes are the way back (`management` below); `answer` reports it.
 - labels: in the `spicedb` version SpiceDB alone holds grants, memberships, and labels, written by the service's own management routes and never managed directly; only resource containment is written to both stores; it measures that write and lists and totals through LookupResources; rejected SpiceDB as a copy following events, which builds in the dual write; `answer` reports that access management stays per service either way.
 - labels: access-change events keep one contract whichever store holds access data: the SQL engine emits them through go-messaging's outbox in the command's transaction, and the `spicedb` version emits the same events from a relay that follows SpiceDB's Watch API, so only committed changes emit and none is lost; rejected emitting from the route after a SpiceDB write, which loses the event on a crash between the two.
@@ -184,25 +184,20 @@ slices 0/3 committed · standards — · spec — · editor —
 - management: the SpiceDB implementation of the boundary uses the transaction `sdk/accessweb` opens for each command only for containment.
 - management: a fixed service resource in `sdk/access`, checked through `access.scope`, decides service-wide authority for what isn't a resource, and can't take a grant or a label; `measurement` times the check with the root unit create.
 - management: one management capability, named by the service and passed in (`spike.access.manage` here), held by the role `administrator` alone; `sdk/access` names no capability; `dataset` and `spicedb` model the role.
-- management: a refused manager gets 404 on a grant route naming a resource and 403 on service-wide routes; conflicts get 409 only for a caller who may manage the target; lists refuse with an empty page; `sharing` follows the 404 rule.
+- management: a refused manager gets 404 on a grant route naming a resource and 403 on service-wide routes; conflicts get 409 only for a caller who may manage the target; lists refuse with an empty page.
 - management: labels block the management capability as they block every capability, with no exception, so a service-wide administrator sees and changes the grants on a labeled resource only while it holds the resource's labels; the way back is the held-label routes, through which it gives itself or a labeler those labels; service-wide management is never blocked, because the service resource takes no label; rejected an override route; `answer` reports it.
 - management: management removes grants, memberships, and held labels and deletes no subject, group, label set, or label; rejected deletes, for their cascades; removing an absent row is refused.
 - management: subjects are created with a UUIDv7 the service generates, in all three kinds, so `spicedb` and warden create callers through the routes.
-- events: `sharing`'s share and revoke each emit one event in their transaction, as every state-changing command does (coordinator `messaging.md`).
 - events: listeners follow `GET /api/access-events`; rejected NATS over WebSocket, which makes clients NATS clients outside the service's authorization.
 - events: only a service-wide manager may follow; `answer` reports that no per-caller feed of changes exists.
 - events: the service exits at startup when NATS is unreachable, because go-messaging's broker fails its start; while it runs, the broker reports not ready and the relay catches up; the architect narrowed behavior 9 to a running service.
 - events: the service mounts no admin reset, so the reset event is wired as go-database's `OnReset` hook and only unit-tested.
 - events: the seed key `resource_labels` became `document_labels`, which the document package seeds after labels; `dataset`'s bulk load keeps that order and emits nothing for rows it loads without the seeder.
 - events: a management event's data comes from the command's validated input, which equals the stored row; rejected reading each row back, which adds a query to every command `measurement` times.
-- events: every integration service shares the JetStream stream `SPIKE`, so an event test matches on IDs it created; `sharing`'s tests follow it.
+- events: every integration service shares the JetStream stream `SPIKE`, so an event test matches on IDs it created.
 - sharing: sharing reaches resources (documents), never a service's domain layers (units): unit grants stay with management; `answer` reports the distinction.
 - sharing: share and revoke are generic sdk/access Manager commands, given the share capability and shareable roles by the service and declared in sdk/accessweb's boundary, so `spicedb` replaces them; rejected document-package statements, which `spicedb` would swap separately.
-- sharing: `editor` and `operator` hold share, keeping the ladder.
-- sharing: a sharer gives only `reader` or `editor`, a fixed set; rejected any role within the sharer's capabilities, which runs the scope once per capability.
-- sharing: a role outside the shareable set, unknown roles included, gets 403 from a caller who may share; rejected 409, a conflict no change of state resolves.
-- sharing: revoke removes any shareable-role grant on the document, whoever made it; rejected an origin column on `access_grant`.
 - sharing: share and revoke emit the grant events; rejected share-specific kinds, which a relay following SpiceDB's Watch API can't tell apart.
-- sharing: sharers get no share list.
+- sharing: rejected letting a sharer give any role within its own capabilities (one scope run per capability), 409 for a role outside the shareable set (403 instead), and an origin column on `access_grant`.
 
 ## Pending edits

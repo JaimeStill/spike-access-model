@@ -36,7 +36,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    authorizes: [Access management](../docs/access-management.md).
 5. Every access change emits one event that listening clients follow:
    [Access-change events](../docs/access-events.md).
-6. Share and revoke are authorized, and take effect on the next read.
+6. Share and revoke are authorized, and take effect on the next read:
+   [Sharing](../docs/sharing.md).
 7. Every page and total matches an expected result computed independently of the SQL.
 8. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
 9. SpiceDB makes the same decisions on the same data, with the cost of its checks, lists, and totals.
@@ -63,6 +64,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   go-messaging's outbox to a NATS JetStream stream, and the route in the
   [`events`](../events/) package through which a service-wide manager follows them:
   [Access-change events](../docs/access-events.md)
+- **sharing** (built): share and revoke of `reader` and `editor` on one document, through the
+  `Manager`'s `Share` and `Revoke` in [`sdk/access`](../sdk/access/) and the document package's
+  share routes: [Sharing](../docs/sharing.md)
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate
 - **warden** (built): the CLI with one command per route of the service's API, its own module at

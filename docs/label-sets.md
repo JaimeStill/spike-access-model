@@ -44,8 +44,8 @@ lookups of a resource's labels and of a subject's labels.
 
 The service's [own migration](../data/migrations/0004_label.up.sql) adds the capability
 `spike.document.label` and the role `labeler`, which holds unit read, document read, and document
-label. `operator` gains document label. `reader` and `editor` don't have it, so a caller who can
-share or edit a document can't remove the label that blocks a reader.
+label. `operator` gains document label. `reader` and `editor` don't have it, so an editor, who can
+share and edit a document, can't remove the label that blocks a reader.
 
 ## How the predicate decides
 

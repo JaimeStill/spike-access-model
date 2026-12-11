@@ -11,8 +11,8 @@ service's own database, with no relationship store.
 The case the strategy names as the trigger for a relationship store is sharing one object with a
 named individual outside their unit. In the `demo` data, Alice, `editor` on Engineering, shares
 Roadmap, in Engineering, with Hana, `labeler` on Finance, who reaches nothing in Engineering. Hana
-reads Roadmap on her next request and loses it on the request after the revoke, as
-[What warden shows](#what-warden-shows) runs.
+reads Roadmap on her next request and loses it on the request after the revoke, as the commands
+under [What warden shows](#what-warden-shows) show.
 
 ## Resources, not domain layers
 
@@ -28,7 +28,7 @@ other than `reader` or `editor`, stay with the management routes that
 
 - **The capability.** The service's [migration 0006](../data/migrations/0006_share.up.sql) adds
   `spike.document.share`, held by `editor` and `operator` and by no other role. `editor` still
-  doesn't hold `spike.document.label`, so a caller who shares can't take off the label that blocks a
+  doesn't hold `spike.document.label`, so an editor who shares can't take off the label that blocks a
   reader, as [Label sets](label-sets.md) describes.
 - **The commands.** [`sdk/access`](../sdk/access/manager.go)'s `Manager` has `Share` and `Revoke`,
   which take a caller, a subject, a role, and one resource of any kind. The service passes
@@ -194,7 +194,8 @@ These runs use the default form, `recursive`.
 
 - **A document has no share list for sharers.** No route shows a sharer who holds a grant on a
   document. An administrator lists them through the management grant list, `GET /api/grants`
-  filtered on `resource_id`, as [Access management](access-management.md) describes.
+  filtered on `resource_id`, as [Access management](access-management.md) describes. On a labeled
+  document such as Payroll, that list is empty unless the administrator holds the document's labels.
 - **A revoke leaves unit and group paths in place.** It takes away one grant on the document. A
   grantee who also reaches the document through a grant on its unit or through a group keeps
   reading it.

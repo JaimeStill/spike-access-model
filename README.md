@@ -6,9 +6,9 @@ and the evidence it needs.
 
 The service stores organization units, which nest, and documents, each in one unit. `warden` is the
 command-line client for its API. Every API request names its caller by UUID. Lists, their totals,
-and single reads show only what the caller's grants let it read, and a create or a rename needs a
-grant that allows it. A document's labels block a caller that doesn't hold the labels they require,
-whatever its grants. Creating something gives its creator no grant.
+and single reads show only what the caller's grants let it read, and a create, a rename, or a share
+needs a grant that allows it. A document's labels block a caller that doesn't hold the labels they
+require, whatever its grants. Creating something gives its creator no grant.
 
 ## Run it
 
@@ -24,7 +24,7 @@ mise run serve
 
 `mise run serve` uses the local configuration, whose `admin.seed` setting adds the `demo` data at
 every start: the units, documents, people, machines, groups, memberships, grants, label sets, and
-labels in `data/seeds/demo.json`. Rows that already exist stay as they are.
+labels in `data/seeds/demo.json`. Rows that already exist stay unchanged.
 
 The `access.form` setting chooses how the service follows groups nested in groups: `recursive`, the
 default, walks the memberships with a recursive query, and `closure` reads a table of groups within
@@ -32,7 +32,7 @@ groups. `APP_ACCESS_FORM` overrides it, as in `APP_ACCESS_FORM=closure mise run 
 value stops the service at startup. Both forms read the same database and give the same answers, so
 you can switch between starts. [Nested groups](docs/nested-groups.md) explains both.
 
-In a second terminal, also at the root, build `warden` and set a variable to each caller's ID. The
+In a second terminal at the root, build `warden` and set a variable to each caller's ID. The
 `--as` flag names a command's caller:
 
 ```sh
@@ -50,11 +50,11 @@ hana=5eed0001-0000-4000-8000-000000000014
 ivan=5eed0001-0000-4000-8000-000000000015
 ```
 
-Each grant gives its caller a role. A reader reads units and documents, an editor also creates and
-renames documents, and an operator also creates units and changes documents' labels. A labeler reads
-units and documents and changes documents' labels. An administrator manages access and reads no unit
-or document. A grant on a unit covers the unit and everything beneath it. A grant to a group covers
-its members, and the members of any group inside it:
+Each grant gives its caller a role. A reader reads units and documents, an editor also creates,
+renames, and shares documents, and an operator also creates units and changes documents' labels. A
+labeler reads units and documents and changes documents' labels. An administrator manages access and
+reads no unit or document. A grant on a unit covers the unit and everything beneath it. A grant to a
+group covers its members, and the members of any group inside it:
 
 | Caller | Grants |
 |---|---|
@@ -70,7 +70,7 @@ its members, and the members of any group inside it:
 | Hana | labeler on the unit Finance |
 | Ivan | administrator on the whole service |
 
-The groups nest two deep. On call is in both Engineering staff and Finance staff, which are both in
+The groups nest two deep. On call is in both Engineering staff and Finance staff, which are in
 Staff:
 
 | Group | Grants | Members |
@@ -197,7 +197,7 @@ bin/warden document rename "$roadmap" --version 2 --title "My year" --as "$dave"
 ```
 
 Alice may create documents in Engineering. In Finance she gets `409 Conflict: the unit does not
-exist`, the same as for a unit that really doesn't:
+exist`, the same as for a unit that doesn't:
 
 ```sh
 bin/warden document create --unit "$engineering" --title Design --as "$alice"
@@ -223,6 +223,7 @@ them:
 - [Label sets](docs/label-sets.md), where Hana changes Payroll's labels
 - [Access management](docs/access-management.md), where Ivan manages access
 - [Access-change events](docs/access-events.md), where Ivan follows the events
+- [Sharing](docs/sharing.md)
 
 ### Clean up
 
