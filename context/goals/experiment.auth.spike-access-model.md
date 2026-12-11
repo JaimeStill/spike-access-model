@@ -14,9 +14,10 @@
 6. [x] events
 7. [x] sharing
 8. [x] dataset
-9. [ ] measurement
-10. [ ] spicedb
-11. [ ] answer
+9. [ ] review
+10. [ ] measurement
+11. [ ] spicedb
+12. [ ] answer
 
 ## Task brief · dataset
 
@@ -200,5 +201,3 @@ Two-way. The data is regenerated from its seed, and nothing is released.
 - dataset: sqlate issues no cursor for a sort that mixes directions, so such lists page by number only.
 
 ## Pending edits
-
-- coordinator · roadmap/experiment.auth.spike-access-model.toml: add a task before `answer`, `review`: a comprehensive review, with the architect, of the access model's ontology and every feature of the capability, layer by layer, so that behavior and terminology are right before the answer; append it to `order` between `spicedb` and `answer`. Asked for by the architect at dataset's brief; a `plan` session lands it before `answer` starts.
