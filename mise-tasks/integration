@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Run warden's integration suite against its built binary, then start a throwaway PostgreSQL on POSTGRES_INTEGRATION_PORT (default 5445) and a throwaway NATS on NATS_INTEGRATION_PORT (default 4245), run sdk/access's suite against the PostgreSQL and the integration suite against the built service and a warden built from this checkout, each test on its own database, print the containers' logs on a failure, and remove the containers whatever the result"
+#MISE description="Run warden's integration suite against its built binary, then start a throwaway PostgreSQL on POSTGRES_INTEGRATION_PORT (default 5445) and a throwaway NATS on NATS_INTEGRATION_PORT (default 4245), run sdk/access's suite against the PostgreSQL and the integration suite against the built service, with a warden and a dataset built from this checkout, each test on its own database, print the containers' logs on a failure, and remove the containers whatever the result"
 # See architecture/standards/go-elemental/principles/release-and-ci.md
 set -euo pipefail
 port=${POSTGRES_INTEGRATION_PORT:-5445}
@@ -22,6 +22,7 @@ remove() {
 trap remove EXIT
 
 go build -C tools/warden -race -o "$bin/warden" ./cmd/warden
+go build -race -o "$bin/dataset" ./cmd/dataset
 export PATH="$bin:$PATH"
 docker compose up -d --wait --build postgres-integration nats-integration
 go test -race -count=1 -tags integration ./sdk/access/... ./integration/

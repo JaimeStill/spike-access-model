@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -105,11 +106,6 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	if db == nil {
 		db = Database(t)
 	}
-	dsn, err := url.Parse(db.DSN)
-	if err != nil {
-		t.Fatalf("parse the database's DSN: %v", err)
-	}
-	password, _ := dsn.User.Password()
 	host, port, _ := net.SplitHostPort(addr)
 	nats := os.Getenv(NATSEnv)
 	if nats == "" {
@@ -123,14 +119,25 @@ func environment(t testing.TB, opts Options, addr string) []string {
 		"APP_LOG_FORMAT=text",
 		"APP_SERVER_HOST=" + host,
 		"APP_SERVER_PORT=" + port,
+		"APP_NATS_URL=" + nats,
+	}
+	return slices.Concat(env, databaseEnvironment(t, db.DSN), opts.Env)
+}
+
+func databaseEnvironment(t testing.TB, databaseDSN string) []string {
+	t.Helper()
+	dsn, err := url.Parse(databaseDSN)
+	if err != nil {
+		t.Fatalf("parse the database's DSN: %v", err)
+	}
+	password, _ := dsn.User.Password()
+	return []string{
 		"APP_DATABASE_HOST=" + dsn.Hostname(),
 		"APP_DATABASE_PORT=" + dsn.Port(),
 		"APP_DATABASE_NAME=" + strings.TrimPrefix(dsn.Path, "/"),
 		"APP_DATABASE_USER=" + dsn.User.Username(),
 		"APP_DATABASE_PASSWORD=" + password,
-		"APP_NATS_URL=" + nats,
 	}
-	return append(env, opts.Env...)
 }
 
 // URL is the service's base URL.

@@ -22,6 +22,11 @@
 //   - [Service.Warden] runs the CLI, tools/warden, once against it, and
 //     [Service.Follow] runs its events command until it prints the line a
 //     test waits for.
+//   - [LoadDataset] runs the dataset command once, and [StartDataset] returns
+//     its [DatasetRun] while it loads, to kill or wait for. [Standing]
+//     reaches a database the command names.
+//   - [HoldAt] makes a [Gate], a relay to the PostgreSQL server that stops a
+//     load at a chosen message.
 //
 // The harness is untagged, so the check's build compiles it; the suite files
 // have the integration tag.

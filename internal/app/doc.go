@@ -48,9 +48,10 @@
 // block names, so the scope pattern and the store follow nested groups the
 // same way. infrastructure.go is the service's only file that imports a
 // PostgreSQL provider for the pool and the dialect; admin.go and reactors.go
-// import go-messaging's PostgreSQL statements and migrations. The database is
-// schema-bound: a move to another engine changes those files, the migrations,
-// and each statement whose header declares it native.
+// import go-messaging's PostgreSQL statements, and internal/schema, which
+// lists the migration sets, its migrations. The database is schema-bound: a
+// move to another engine changes those files, the migrations, and each
+// statement whose header declares it native.
 //
 // The domain layer has one node for each package under domain/, each emitting
 // its commands' events through the messaging runtime's recorder, and the
