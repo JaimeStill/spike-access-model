@@ -1,8 +1,8 @@
 # goal · experiment.auth.spike-access-model
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** dataset
+- **Branch:** dataset
 
 ## Tasks
 
@@ -17,6 +17,134 @@
 9. [ ] measurement
 10. [ ] spicedb
 11. [ ] answer
+
+## Task brief · dataset
+
+**Problem**
+
+The predicate is proven only on a handful of rows. `measurement` and `spicedb` need the same
+realistic data at 100,000 and 1 million documents, and the evidence needs every list page and total
+checked against answers that SQL didn't produce.
+
+**Behaviors**
+
+*The data*
+
+1. A fixed seed always generates the same rows. Tests pin the output, and no generated data is
+   committed.
+2. The sizes hold:
+
+   | | 100,000 | 1 million |
+   |---|---|---|
+   | Organizations (root units) | 4 | 10 |
+   | Documents in the largest | 50,000 | 500,000 |
+   | Units, up to six deep, unevenly filled | 1,000 | 10,000 |
+   | People and machines | 5,000 | 50,000 |
+   | Groups | 700 | 7,000 |
+   | Documents with grants of their own | 20,000 | 200,000 |
+   | Grants on single documents | 60,000 | 600,000 |
+   | Labeled documents | 10,000 | 100,000 |
+
+3. Shared documents have one to five holders, people or groups, in equal numbers of documents for
+   each count. Each holder is a `reader` or an `editor`. Every single-document grant, the named
+   readers' included, counts in the totals above.
+4. The largest nesting has 500 groups, five levels deep, with at least one group reached by two
+   paths. Both sizes contain it, and no cycle exists. Five more groups form a separate chain for
+   `measurement` to nest it under.
+5. Two label sets are `all` and two are `any`, with five labels each, the same at both sizes. Of the
+   labeled documents, 40% carry `all` labels only, 40% `any` only, and 20% both.
+6. The larger dataset contains every row of the smaller, unchanged. No added row refers to an
+   original subject or resource, except one grant (behavior 7, largest organization).
+7. These 16 readers exist at both sizes. Background sharing, grants, and memberships never pick them
+   or the groups made for them. They hold no labels unless stated.
+   - No grants
+   - One shared document, which is unlabeled
+   - Heavy recipient: 10,000 single-document grants and nothing else
+   - Small unit: under 200 documents
+   - Large unit: about 10,000 documents beneath it
+   - Largest organization: at 1 million, it also gets a grant on the new largest one
+   - Overlapping grants: an organization, a unit in it, and a document in that unit
+   - A machine with a grant on a unit
+   - A member of one group that isn't nested
+   - A member of a deepest group in the 500-group nesting, whose top group holds a label
+   - A member of 100 groups that aren't nested, each with a unit grant
+   - Two readers with the same unit grant, one holding the labels its documents need and one not
+   - Service-wide `reader` with no labels
+   - Service-wide `operator` with every label
+   - Service-wide `administrator`, who reads no unit or document
+8. IDs are UUIDv7-shaped and follow creation time. Names and titles use only lowercase letters and
+   digits, and some titles repeat.
+
+*The expected results*
+
+9. A Go evaluator computes each reader's rows, order, pages, and totals from base facts: parents,
+   memberships, grants, roles, and labels. It is written from the project's documentation. It uses no
+   SQL, no closure rows, and no `sdk/access` logic, and its role table is its own.
+10. The evaluator reproduces the hand-written `demo` answers before it judges generated data. At both
+    full sizes, totals known by arithmetic also hold: the service-wide `operator` reads 100,000 and
+    1,000,000 documents, and the service-wide `reader` 90,000 and 900,000.
+
+*The load*
+
+11. `sdk/access`'s functions add groups, nestings, units' resources, label sets, and labels, so
+    production code writes both closures. A bulk copy adds the large flat tables. Constraints stay
+    on, no event is emitted, and the load ends with `VACUUM ANALYZE`.
+12. One command loads a size into its own database on the development PostgreSQL, `dataset_100k` or
+    `dataset_1m`. A rerun replaces that database and touches no other. An interrupted load is never
+    taken for a complete one.
+
+*The proof*
+
+13. `mise run integration` proves a 2,000-document dataset of the same shape, scaled down: 200 grants
+    for the heavy recipient, a nesting of 50 groups, and 10 groups for the many-groups reader.
+    - Every table equals the same data added without the bulk copy.
+    - In both group forms, every reader's unit and document lists match on every page, by number and
+      by cursor, at the service's 100-row limit.
+    - Sorts cover each kind of field, both directions, mixed directions, repeated titles, and a null
+      parent, which pages by number only. Filters cover a document's unit and a title pattern.
+14. A separate task proves both full sizes against the standing databases, for all 16 readers in both
+    forms. Documents sort by `id` and by descending title; units by `id` and by name.
+    - The whole list is walked by cursor in 10,000-row pages, with the limit raised by configuration.
+    - The first, middle, and last 100-row pages are checked by number, and the middle and last also
+      by the previous page's cursor.
+    - Readers whose reach is fixed get identical lists at both sizes.
+15. The full-size task raises the service's write timeout and its own client timeout to ten minutes.
+    It reports each page's time and fails none for being slow. If a page exceeds ten minutes, BUILD
+    escalates with the reader, form, and time. The predicate, indexes, and planner settings stay as
+    they are. The database container's memory limits may be raised if a query fails on one.
+16. Both databases stay after the task, migrated, analyzed, and free of `demo` rows. The README shows
+    how to load them, how to serve one without the `demo` seed, and that `mise run db:reset` deletes
+    them.
+17. An evidence page reports item 7, including that 100-row pages were only sampled at the full
+    sizes, with load times and database sizes.
+
+**Test seams**
+- The service's HTTP API, for every list comparison.
+- The generator's and evaluator's exported API, without a database.
+- The loaded tables, for the comparison in behavior 13.
+
+**Slices**
+1. Generator: the 2,000-document dataset and a grown version that contains it, with counts,
+   references, no cycles, and reproducibility tested.
+2. Evaluator: the `demo` answers, then expected pages for the 2,000-document dataset.
+3. Loader and small proof: behavior 13 passes inside `mise run integration`.
+4. Standing databases: both sizes load by command, and the README says how to serve them.
+5. Full-size proof: its task passes at both sizes, and the evidence page reports it.
+
+**Out of scope**
+- `measurement`: latency by kind of reader, query plans, timed membership changes, the choice of group
+  form, and any tuning or limit.
+- `spicedb`: loading SpiceDB and comparing decisions. This task only keeps the generator reusable.
+- Single reads and commands at the full sizes.
+- New routes, `warden` commands, schema changes, or changes to the `demo` seed.
+
+**Door**
+
+Two-way. The data is regenerated from its seed, and nothing is released.
+
+## Progress
+
+slices 0/5 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -69,5 +197,13 @@
 - sharing: share and revoke are generic sdk/access Manager commands, given the share capability and shareable roles by the service and declared in sdk/accessweb's boundary, so `spicedb` replaces them; rejected document-package statements, which `spicedb` would swap separately.
 - sharing: share and revoke emit the grant events; rejected share-specific kinds, which a relay following SpiceDB's Watch API can't tell apart.
 - sharing: rejected letting a sharer give any role within its own capabilities (one scope run per capability), 409 for a role outside the shareable set (403 instead), and an origin column on `access_grant`.
+- dataset: the 1 million dataset contains the 100,000 one unchanged and adds organizations, so `measurement` compares fixed-reach readers directly; rejected denser units and separate datasets.
+- dataset: one document in five has its own grants, three holders on average, one person holding 10,000, and one in ten is labeled; assumed, not measured, and `answer` says so.
+- dataset: a separate chain of five groups exists for `measurement` to nest the 500-group tree under.
+- dataset: `measurement` and `spicedb` report by the 16 named readers; only the largest-organization and service-wide ones grow.
+- dataset: `spicedb` loads from the Go generator and compares with the Go evaluator, never with rows read from PostgreSQL.
+- dataset: `dataset_100k` and `dataset_1m` stand on the development PostgreSQL; serve them without the `demo` seed (an empty `APP_ADMIN_SEED` keeps it).
+- dataset: the full-size proof walks whole lists in 10,000-row pages and samples 100-row pages; rejected walking every 100-row page (hours).
+- dataset: pgx is a direct dependency for the bulk copy alone; rejected the one-row-at-a-time seeder.
 
 ## Pending edits
