@@ -51,8 +51,11 @@ func parseFollowed(t *testing.T, line string) followed {
 	t.Helper()
 	cursor, doc, ok := strings.Cut(line, " ")
 	e := followed{line: line, cursor: cursor}
-	if !ok || json.Unmarshal([]byte(doc), &e) != nil || e.ID == "" {
+	if !ok || json.Unmarshal([]byte(doc), &e) != nil {
 		t.Fatalf("line = %q, want a cursor and a CloudEvents document", line)
+	}
+	if id, err := uuid.Parse(e.ID); err != nil || id[6]>>4 != 7 {
+		t.Errorf("line = %q, want an event under a UUIDv7", line)
 	}
 	return e
 }

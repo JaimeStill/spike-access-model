@@ -102,7 +102,7 @@ and `mise run check` runs the rest without either.
 
 | Claim | Test |
 |---|---|
-| Unit create, document create, rename, and a label's put and delete each emit one event with the stored state and the caller; a refused rename, a stale rename, a create in an unreadable unit, a refused root unit, and each label `404` and `409` emit nothing; a type filter follows only its types; a follow resumed after a cursor has no gap and no duplicate | `TestEvents_EachDomainCommandEmitsOneEventForItsCaller` in [`events_test.go`](../integration/events_test.go) |
+| Unit create, document create, rename, and a label's put and delete each emit one event under a UUIDv7 ID with the stored state and the caller; a refused rename, a stale rename, a create in an unreadable unit, a refused root unit, and each label `404` and `409` emit nothing; a type filter follows only its types; a follow resumed after a cursor has no gap and no duplicate | `TestEvents_EachDomainCommandEmitsOneEventForItsCaller` in [`events_test.go`](../integration/events_test.go) |
 | Eight concurrent puts of one label give one `204` and seven `409`s, as do eight deletes, and only the winners emit | `TestEvents_OneOfTheLabelChangesAtOnceEmits` in the same file |
 | Each of the nine management commands emits one event with its data and Ivan as its caller; each `403`, `404`, and `409` emits nothing | `TestEvents_EachManagementCommandEmitsOneEventForItsCaller` in the same file |
 | Carol, a service-wide operator, Hana, and Bob get `403` from `warden events` | `TestWarden_OnlyAServiceWideManagerFollowsTheEvents` in the same file |
@@ -113,11 +113,12 @@ and `mise run check` runs the rest without either.
 | Each management route commits its one event in the command's transaction, with the prefix, subject, data, and caller; a refusal, a conflict, or a failed outbox write rolls back with no event; without a recorder the routes answer as with one; a prefix that isn't an event type panics | `TestEvents_EachCommandCommitsOneEventInItsTransaction`, `TestEvents_ARefusedOrConflictingCommandEmitsNothing`, `TestEvents_AnEventTheSinkCantWriteRollsTheCommandBack`, `TestEvents_WithoutARecorderTheRoutesAnswerAsWithOne`, and `TestRoutes_GroupsNeedsAPrefixThatIsAnEventTypeWithARecorder` in [`sdk/accessweb/test/events_test.go`](../sdk/accessweb/test/events_test.go) |
 | A unit's create commits one event in its transaction, and a refused one rolls back with none | `TestCreate_AnswersTheIdentityWithItsLocation` and `TestCreate_ARefusalRollsTheTransactionBack` in [`domain/unit/test/handler_test.go`](../domain/unit/test/handler_test.go) |
 | A document's create, rename, and label changes each commit one event in their transaction, with the caller; a refusal, a conflict, and a rename whose document leaves scope commit none | `TestCreate_AnswersTheIdentityWithItsLocation`, `TestCreate_ARefusalRollsTheTransactionBack`, `TestRename_AnswersTheNextVersion`, `TestRename_ADocumentOutOfScopeAtItsReadRollsTheRenameBack`, `TestLabelChanges_Answer204WhenTheyChangeTheLabels`, and `TestRoutes_MapTheEnginesRefusals` in [`domain/document/test/handler_test.go`](../domain/document/test/handler_test.go) |
-| A route's event carries the caller as `caller` | `TestRaised_SetsTheCallerExtensionToTheSubjectsID` in [`caller/test/caller_test.go`](../caller/test/caller_test.go) |
+| A domain command's event carries its caller's ID alone as its caller extension attribute | `TestRaised_SetsTheCallerExtensionToTheSubjectsID` in [`caller/test/caller_test.go`](../caller/test/caller_test.go) |
 | The seed commits each row's event in its transaction with no caller, none for a row already there, and the reset event ahead of them | `TestSeed_EachRowItAddsCommitsItsCommandsEventInTheSeedsTransaction`, `TestSeed_ARowAlreadyThereCommitsNoEvent`, and `TestSeed_TheResetEventPrecedesTheSeedsEvents` in [`data/test/seed_test.go`](../data/test/seed_test.go) |
 | A reset commits its event in a transaction of its own, and a failed write stops the reset | `TestOnReset_CommitsTheResetEventInATransactionOfItsOwn` and `TestOnReset_AFailedWriteRollsBackAndStopsTheReset` in [`data/test/messaging_test.go`](../data/test/messaging_test.go) |
 | The follow route checks authority once, sends events from the oldest, narrows by type, resumes with no gap or duplicate, refuses unknown cursors, types, and callers, ends when the stream is recreated, and answers `503` when the stream can't be described | the tests in [`events/test/handler_test.go`](../events/test/handler_test.go) |
 | The service mounts the follow route over the broker, refuses a caller who may not manage service-wide, and streams to one who may | `TestFollow_RefusesACallerWhoMayNotManageServiceWide` and `TestFollow_StreamsTheBrokersEventsToAServiceWideManager` in [`internal/app/test/follow_test.go`](../internal/app/test/follow_test.go) |
+| A NATS server unreachable at startup stops the start | `TestRun_UnreachableBrokerStopsTheStart` in [`internal/app/test/app_test.go`](../internal/app/test/app_test.go) |
 | The broker and the relay are readiness checks, and the relay sits above the schema and the broker | `TestGraph_ReadinessChecks` and `TestGraph_RelayAboveTheSchemaAndTheBroker` in [`internal/app/test/graph_test.go`](../internal/app/test/graph_test.go) |
 | `warden events` prints one line per event, stops at `--limit`, sends each `--type` and the `--after` cursor, and fails on a reply that isn't an event stream | the tests in [`tools/warden/internal/app/test/events_test.go`](../tools/warden/internal/app/test/events_test.go) |
 
@@ -192,7 +193,7 @@ warden events: 400 Bad Request: the stream does not know the cursor: "1:0" was t
   test drives a reset.
 - **The broker.** go-messaging's NATS broker fails its start when it can't connect, so a NATS
   server unreachable at startup stops the service's start. While the service runs, the broker's
-  readiness follows its connection. No spike test drives either.
+  readiness follows its connection; no spike test drives a connection lost while the service runs.
 - **A cursor doesn't survive a recreated stream.** It names the stream's creation time, so a cursor
   from before a recreation gets `400`, and a follow open when the stream is recreated ends.
 - **Nothing consumes the events.** No inbox consumer, outbox retention, or effect computed from a
