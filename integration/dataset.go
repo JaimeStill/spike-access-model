@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 )
