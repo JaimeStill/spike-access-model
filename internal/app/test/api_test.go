@@ -67,6 +67,7 @@ func TestAPI_EveryRequestNeedsACaller(t *testing.T) {
 		{"POST", "/api/label-sets"},
 		{"GET", "/api/labels"},
 		{"POST", "/api/labels"},
+		{"GET", "/api/access-events"},
 		{"GET", "/api/nothing"},
 		{"GET", "/api"},
 	} {

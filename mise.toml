@@ -25,18 +25,18 @@ run = "scripts/currency.sh"
 quiet = true
 
 [tasks."db:up"]
-description = "Build and start the development PostgreSQL on POSTGRES_PORT (default 5444) and wait until it is healthy"
+description = "Build and start the development PostgreSQL on POSTGRES_PORT (default 5444) and NATS on NATS_PORT (default 4244), and wait until both are healthy"
 run = "docker compose up -d --wait --build"
 
 [tasks."db:down"]
-description = "Stop the development PostgreSQL, keeping its volume"
+description = "Stop the development PostgreSQL and NATS, keeping their volumes"
 run = "docker compose down"
 
 [tasks."db:reset"]
-description = "Stop the development PostgreSQL and delete its volume"
+description = "Stop the development PostgreSQL and NATS and delete their volumes"
 run = "docker compose down -v"
 
 [tasks.serve]
-description = "Run the service on 127.0.0.1:8085 against the development PostgreSQL on POSTGRES_PORT (default 5444), with the password in secrets.json, which is copied from secrets.example.json"
-env = { APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}" }
+description = "Run the service on 127.0.0.1:8085 against the development PostgreSQL on POSTGRES_PORT (default 5444) and NATS on NATS_PORT (default 4244), with the password in secrets.json, which is copied from secrets.example.json"
+env = { APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}", APP_NATS_URL = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', default='4244') }}" }
 run = "go run ./cmd/server"

@@ -6,7 +6,8 @@
 //
 // The package's API:
 //
-//   - [Manager]: the management commands and lists the routes consume.
+//   - [Manager]: the management commands and lists the routes consume,
+//     and the service-wide authority check.
 //   - [Routes]: the route groups' inputs, whose [Routes.Groups] builds
 //     them.
 //   - [CreateSubject]: the subject create's body.

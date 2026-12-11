@@ -10,6 +10,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
+	"github.com/JaimeStill/spike-access-model/events"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
@@ -61,6 +62,16 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	for _, g := range management.Groups() {
 		api.Mount(g)
 	}
+	cfg := s.Use(n.Config)
+	api.Mount(events.Routes{
+		Stream:    s.Use(n.Broker),
+		Prefix:    cfg.NATS.Prefix,
+		Authority: s.Use(n.Management),
+		Database:  s.Use(n.SQL),
+		Caller:    callerID,
+		Events:    cfg.Server.EventStream(web.EventStreamOptions{}),
+		Logger:    logger,
+	}.Group())
 	return api
 }
 

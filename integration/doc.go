@@ -8,6 +8,7 @@
 //   - [Main] is the suite's TestMain: it builds cmd/server once per run.
 //   - [Database] makes a throwaway database on the server [DSNEnv] names;
 //     [DatabasePrefix] begins its name.
+//   - [NATSEnv] names the NATS server every service process connects to.
 //   - [Options] holds the database one service process runs on and the
 //     APP_* overrides it adds.
 //   - [Start] runs the service on a reserved port and returns once it is

@@ -66,6 +66,15 @@ func (m *Manager) CreateSubject(ctx context.Context, tx *sqlate.Tx, caller uuid.
 	return subject, nil
 }
 
+// AuthorizeService reports whether caller holds the management capability
+// service-wide, the authority every management command that isn't about a
+// resource needs, over s: nil when it does, and [ErrRefused] when it
+// doesn't. It writes nothing, so a refusal leaves a transaction s is
+// usable.
+func (m *Manager) AuthorizeService(ctx context.Context, s sqlate.Session, caller uuid.UUID) error {
+	return m.authorize(ctx, s, caller, nil)
+}
+
 // Subjects returns one page of every subject, with the total, when caller
 // holds the management capability service-wide, and an empty page with a
 // total of 0 otherwise. The fields are id, a uuid, and kind, a text; a sort

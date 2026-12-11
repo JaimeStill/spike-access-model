@@ -18,4 +18,6 @@
 //   - [Read] and [Paging]: a projection's collection read as a request
 //     addressed it, and its outcome in the page envelope's terms.
 //   - [Status]: the problem matcher over the libraries' errors.
+//   - [StateReset]: the event a state reset emits, which [OnReset] commits
+//     through a [Recorder], the hook go-database's admin service runs.
 package data

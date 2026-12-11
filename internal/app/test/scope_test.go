@@ -18,14 +18,14 @@ import (
 
 var (
 	placeholder = regexp.MustCompile(`\$\d+`)
-	comparison  = regexp.MustCompile(`(?i)\bDISTINCT\s+FROM\b`)
+	notATable   = regexp.MustCompile(`(?i)\b(?:DISTINCT\s+FROM|FOR\s+UPDATE)\b`)
 	tableNamed  = regexp.MustCompile(`(?i)\b(?:FROM|JOIN|INTO|UPDATE)\s+(\w+)`)
 )
 
 func namesADomainTable(statement string) bool {
-	tables := tableNamed.FindAllStringSubmatch(comparison.ReplaceAllString(statement, ""), -1)
+	tables := tableNamed.FindAllStringSubmatch(notATable.ReplaceAllString(statement, ""), -1)
 	return slices.ContainsFunc(tables, func(match []string) bool {
-		return !strings.HasPrefix(match[1], access.Namespace+"_")
+		return !strings.HasPrefix(match[1], access.Namespace+"_") && !strings.HasPrefix(match[1], "messaging_")
 	})
 }
 

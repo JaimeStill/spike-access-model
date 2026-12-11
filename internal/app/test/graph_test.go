@@ -11,6 +11,7 @@ import (
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/graph/graphtest"
+	"github.com/standards-lab/go-core/lifecycle"
 
 	"github.com/JaimeStill/spike-access-model/internal/app"
 	"github.com/JaimeStill/spike-access-model/internal/config/configtest"
@@ -70,6 +71,33 @@ func TestGraph_ServerAloneInTopLayer(t *testing.T) {
 		if d.Ref != server && sys.LayerOf(d.Ref) >= sys.LayerOf(server) {
 			t.Errorf("%s is not below the server\nlayers:\n%s", d.Name, sys)
 		}
+	}
+}
+
+func TestGraph_ReadinessChecks(t *testing.T) {
+	cfg := configtest.Config(t)
+	sys := buildAsRun(t, app.New(cfg, io.Discard))
+
+	var got []string
+	for _, c := range lifecycle.New(sys, cfg.Config).Checks() {
+		got = append(got, c.Name)
+	}
+	if want := []string{"database", "broker", "schema", "relay"}; !slices.Equal(got, want) {
+		t.Errorf("checks = %v, want %v", got, want)
+	}
+}
+
+func TestGraph_RelayAboveTheSchemaAndTheBroker(t *testing.T) {
+	a := app.New(configtest.Config(t), io.Discard)
+	n := a.Nodes()
+	sys := buildAsRun(t, a)
+	for _, lower := range []graph.Ref{n.Database, n.Broker, n.Schema} {
+		if l, u := sys.LayerOf(lower), sys.LayerOf(n.Relay); l >= u {
+			t.Errorf("%s in layer %d, the relay in layer %d; want %s below\nlayers:\n%s", lower.Name(), l, u, lower.Name(), sys)
+		}
+	}
+	if d, b := sys.LayerOf(n.Database), sys.LayerOf(n.Broker); d != b {
+		t.Errorf("the database in layer %d, the broker in layer %d; want the same layer\nlayers:\n%s", d, b, sys)
 	}
 }
 

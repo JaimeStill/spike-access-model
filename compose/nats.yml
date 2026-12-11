@@ -1,0 +1,22 @@
+# NATS with JetStream, built from compose/nats/Dockerfile: nats keeps its streams in a named volume,
+# and nats-integration, under the integration profile, keeps them on tmpfs.
+# See architecture/standards/go-elemental/principles/release-and-ci.md
+services:
+  nats:
+    build:
+      context: nats
+    ports:
+      - "127.0.0.1:${NATS_PORT:-4244}:4222"
+    volumes:
+      - nats:/data
+
+  nats-integration:
+    profiles: [integration]
+    build:
+      context: nats
+    ports:
+      - "127.0.0.1:${NATS_INTEGRATION_PORT:-4245}:4222"
+    tmpfs: /data
+
+volumes:
+  nats:
