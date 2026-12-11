@@ -144,7 +144,7 @@ Two-way. The data is regenerated from its seed, and nothing is released.
 
 ## Progress
 
-slices 1/5 committed · standards — · spec — · editor —
+slices 2/5 committed · standards — · spec — · editor —
 
 ## Decisions
 
