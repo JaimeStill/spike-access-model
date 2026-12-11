@@ -34,7 +34,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    [Label sets](../docs/label-sets.md). The cost of the label step waits for the `measurement` task.
 4. Subjects, groups, memberships, grants, and labels are managed through routes the same predicate
    authorizes: [Access management](../docs/access-management.md).
-5. Every access change emits one event that listening clients follow.
+5. Every access change emits one event that listening clients follow:
+   [Access-change events](../docs/access-events.md).
 6. Share and revoke are authorized, and take effect on the next read.
 7. Every page and total matches an expected result computed independently of the SQL.
 8. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
@@ -58,7 +59,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   the route group that serves them, [`sdk/accessweb`](../sdk/accessweb/), for subjects, groups,
   memberships, grants, label sets, labels, and held labels:
   [Access management](../docs/access-management.md)
-- **events** (planned): one event per access-changing command, through go-messaging's outbox
+- **events** (built): one event per access-changing command, seed row, and reset, through
+  go-messaging's outbox to a NATS JetStream stream, and the follow route,
+  [`events`](../events/), that a service-wide manager follows:
+  [Access-change events](../docs/access-events.md)
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate
 - **warden** (built): the CLI with one command per route of the service's API, its own module at
