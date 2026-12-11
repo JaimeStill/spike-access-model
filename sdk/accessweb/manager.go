@@ -10,9 +10,10 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-// Manager is every management command and list the routes serve, and the
+// Manager is every management command and list the routes serve, the
 // service-wide authority check, which a service's own routes that need
-// management authority, such as an event follow, run alone. A command
+// management authority, such as an event follow, run alone, and the share
+// commands, which a service's own routes for a resource run. A command
 // runs in the transaction the route opens for it, and a list in the
 // read-only one the route opens for it; caller is the ID the route's caller
 // function returned. A command refuses a caller who may not manage with
@@ -75,6 +76,17 @@ type Manager interface {
 	// directly that caller may list; a read it refuses unwraps to
 	// query.ErrDirectives.
 	SubjectLabels(ctx context.Context, s sqlate.Session, caller, subject uuid.UUID, read access.Read) (query.Collection[access.Label], error)
+	// Share gives subject role on resource, refusing a caller who
+	// doesn't hold the share capability on the resource, and a resource
+	// that doesn't exist, with access.ErrRefused; then a role outside the
+	// shareable roles is access.ErrRoleRefused, and a subject that
+	// doesn't exist and a grant the subject already holds are each
+	// sdk/access's conflict.
+	Share(ctx context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) error
+	// Revoke takes role on resource from subject, whoever gave it,
+	// authorized as Share is and refusing a role as Share does; a grant
+	// the subject doesn't hold is access.ErrGrantMissing.
+	Revoke(ctx context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) error
 	// AuthorizeService refuses a caller who doesn't hold the management
 	// capability service-wide with access.ErrRefused, and writes nothing.
 	AuthorizeService(ctx context.Context, s sqlate.Session, caller uuid.UUID) error

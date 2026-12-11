@@ -31,22 +31,37 @@ type Read struct {
 // in the transaction it is given. A list includes the scope pattern in its
 // statement, so a caller who may not manage gets an empty page, not an
 // error.
+//
+// It also runs the share commands, [Manager.Share] and [Manager.Revoke],
+// which give and take a grant on one resource under the share capability
+// the service names, of a role in the shareable set the service names, and
+// are authorized as a grant on the resource is.
 type Manager struct {
 	store      *Store
 	capability string
+	share      string
+	shareable  []string
 }
 
-// NewManager returns the Manager over store, authorizing by the capability
-// the service names. A nil store or an empty capability is a wiring defect
-// and panics. It performs no I/O.
-func NewManager(store *Store, capability string) *Manager {
+// NewManager returns the Manager over store, authorizing management by
+// capability and sharing by share, and letting a sharer give only the
+// shareable roles. A nil store, an empty capability or share, or no
+// shareable role, or an empty one, is a wiring defect and panics. It
+// performs no I/O.
+func NewManager(store *Store, capability, share string, shareable []string) *Manager {
 	if store == nil {
 		panic("access: NewManager requires a Store")
 	}
 	if capability == "" {
 		panic("access: NewManager requires a capability")
 	}
-	return &Manager{store: store, capability: capability}
+	if share == "" {
+		panic("access: NewManager requires a share capability")
+	}
+	if len(shareable) == 0 || slices.Contains(shareable, "") {
+		panic("access: NewManager requires shareable roles, none of them empty")
+	}
+	return &Manager{store: store, capability: capability, share: share, shareable: slices.Clone(shareable)}
 }
 
 // CreateSubject creates a subject of kind under a UUIDv7 it generates and
@@ -148,6 +163,36 @@ func (m *Manager) RemoveGrant(ctx context.Context, tx *sqlate.Tx, caller uuid.UU
 	return m.store.RemoveGrant(ctx, tx, grant)
 }
 
+// Share gives subject role on resource, as [Store.AddGrant] does. It needs
+// caller to hold the share capability on the resource, which a grant on the
+// resource or on any container above it gives, and refuses any other
+// caller, and a resource that does not exist, with [ErrRefused] before it
+// reads anything else. Then a role outside the shareable set, a role that
+// does not exist included, is [ErrRoleRefused]. Then it refuses what
+// [Store.AddGrant] refuses, in its order. Every refusal writes nothing and
+// leaves tx usable.
+func (m *Manager) Share(ctx context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) error {
+	grant, err := m.shared(ctx, tx, caller, subject, role, resource)
+	if err != nil {
+		return err
+	}
+	return m.store.AddGrant(ctx, tx, grant)
+}
+
+// Revoke takes role on resource from subject, as [Store.RemoveGrant] does,
+// whoever gave it. It authorizes as [Manager.Share] does, refusing with
+// [ErrRefused] before it reads anything else, and then refuses a role
+// outside the shareable set with [ErrRoleRefused]; then a grant the
+// subject does not hold is [ErrGrantMissing]. Every refusal writes nothing
+// and leaves tx usable.
+func (m *Manager) Revoke(ctx context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) error {
+	grant, err := m.shared(ctx, tx, caller, subject, role, resource)
+	if err != nil {
+		return err
+	}
+	return m.store.RemoveGrant(ctx, tx, grant)
+}
+
 // Grants returns one page of the grants caller may manage, with the total:
 // each grant on a resource caller holds the management capability on, and
 // each service-wide grant when caller holds it service-wide. A caller who
@@ -238,8 +283,23 @@ func (m *Manager) SubjectLabels(ctx context.Context, s sqlate.Session, caller, s
 	return list(ctx, s, m.store.subjectLabelView, read, args)
 }
 
-func (m *Manager) authorize(ctx context.Context, s sqlate.Session, caller uuid.UUID, resource *uuid.UUID) error {
+func (m *Manager) shared(ctx context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) (Grant, error) {
 	args := m.scope(caller)
+	args["access_capability"] = m.share
+	if err := m.holds(ctx, tx, args, &resource); err != nil {
+		return Grant{}, err
+	}
+	if !slices.Contains(m.shareable, role) {
+		return Grant{}, ErrRoleRefused
+	}
+	return Grant{SubjectID: subject, Role: role, ResourceID: &resource}, nil
+}
+
+func (m *Manager) authorize(ctx context.Context, s sqlate.Session, caller uuid.UUID, resource *uuid.UUID) error {
+	return m.holds(ctx, s, m.scope(caller), resource)
+}
+
+func (m *Manager) holds(ctx context.Context, s sqlate.Session, args query.Args, resource *uuid.UUID) error {
 	args["resource_id"] = nullable(resource)
 	manages, err := m.store.manages.One(ctx, s, args)
 	switch {

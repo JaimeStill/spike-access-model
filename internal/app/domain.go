@@ -18,8 +18,11 @@ import (
 
 const (
 	manageCapability = "spike.access.manage"
+	shareCapability  = "spike.document.share"
 	managementEvents = config.EventPrefix + ".access"
 )
+
+var shareableRoles = []string{"reader", "editor"}
 
 func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Unit = g.Define("unit", n.newUnit)
@@ -36,7 +39,7 @@ func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
 }
 
 func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {
-	return access.NewManager(s.Use(n.Access), manageCapability), nil
+	return access.NewManager(s.Use(n.Access), manageCapability, shareCapability, shareableRoles), nil
 }
 
 func callerID(r *http.Request) (uuid.UUID, error) {

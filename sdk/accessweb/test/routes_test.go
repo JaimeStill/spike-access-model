@@ -146,6 +146,18 @@ func (f *fake) SubjectLabels(_ context.Context, s sqlate.Session, caller, subjec
 	return f.labels, f.err
 }
 
+func (f *fake) Share(_ context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) error {
+	f.calls++
+	f.caller, f.grant, f.changed, f.inTx = caller, access.Grant{SubjectID: subject, Role: role, ResourceID: &resource}, "share", tx != nil
+	return f.err
+}
+
+func (f *fake) Revoke(_ context.Context, tx *sqlate.Tx, caller, subject uuid.UUID, role string, resource uuid.UUID) error {
+	f.calls++
+	f.caller, f.grant, f.changed, f.inTx = caller, access.Grant{SubjectID: subject, Role: role, ResourceID: &resource}, "revoke", tx != nil
+	return f.err
+}
+
 func (f *fake) AuthorizeService(_ context.Context, _ sqlate.Session, caller uuid.UUID) error {
 	f.calls++
 	f.caller = caller

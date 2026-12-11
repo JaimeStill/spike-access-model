@@ -28,6 +28,7 @@ const (
 	read    = "book.read"
 	retitle = "book.retitle"
 	manage  = "library.manage"
+	share   = "book.share"
 )
 
 var library = migrate.Set{Name: "library", Migrations: []migrate.Migration{
@@ -49,6 +50,9 @@ CREATE TABLE book (
 INSERT INTO access_role (name) VALUES ('administrator');
 INSERT INTO access_capability (name) VALUES ('library.manage');
 INSERT INTO access_role_capability (role, capability) VALUES ('administrator', 'library.manage');`},
+	{Version: 4, Name: "share", Transactional: true, Up: `
+INSERT INTO access_capability (name) VALUES ('book.share');
+INSERT INTO access_role_capability (role, capability) VALUES ('curator', 'book.share');`},
 }}
 
 var statements = fstest.MapFS{

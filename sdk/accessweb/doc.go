@@ -8,7 +8,9 @@
 // The package's API:
 //
 //   - [Manager]: the management commands and lists the routes consume,
-//     and the service-wide authority check.
+//     the service-wide authority check, and the share commands, Share and
+//     Revoke, which the service's own routes for a resource run; the
+//     groups serve no route for them.
 //   - [Routes]: the route groups' inputs, whose [Routes.Groups] builds
 //     them.
 //   - [Recorder]: the recorder the groups emit through.
