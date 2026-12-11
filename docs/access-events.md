@@ -68,8 +68,13 @@ The recorder is go-messaging's: each event is a row in its PostgreSQL outbox, wr
 command's transaction. The outbox's migration set is applied ahead of `sdk/access`'s and the
 service's own, and its statements are verified against the live schema at startup. The relay
 publishes each committed row, oldest first, to the JetStream stream `SPIKE`, which the service owns
-under the prefix `spike`. The broker and the relay are readiness checks, and the relay starts only
-after the schema.
+under the prefix `spike`. The relay starts only after the schema is migrated and verified.
+
+The service exits at startup when it can't reach NATS, because go-messaging's broker fails its start
+when it can't connect. That exit is the intended behavior: the architect chose it over starting not
+ready and retrying. Once the service runs, the broker and the relay are readiness checks, so a lost
+connection leaves the service running but not ready, and the relay publishes the waiting rows when
+the connection returns.
 
 `mise run db:up` starts a NATS server with JetStream beside PostgreSQL, from the pinned image in
 [`compose/nats/Dockerfile`](../compose/nats/Dockerfile), and `mise run integration` starts its own
@@ -84,7 +89,7 @@ on tmpfs. `mise run check` needs neither.
 - **A follow without `Last-Event-ID`** starts at the stream's oldest event. One with it resumes
   after that cursor, with no gap and no duplicate. Then each event follows as it is stored.
 - **Each `type` parameter** narrows the follow to that type. A type that breaks go-core's type rule
-  or lies outside `spike` gets `400`.
+  or lies outside the prefix `spike` gets `400`.
 - **A cursor** that doesn't parse, was taken in a stream since recreated, or lies past the stream's
   last sequence gets `400` with the problem type `urn:standards-lab:problem:unknown-cursor`.
 - **Only a caller who manages access service-wide** may follow. Any other caller gets `403` before
@@ -118,7 +123,7 @@ and `mise run check` runs the rest without either.
 | A reset commits its event in a transaction of its own, and a failed write stops the reset | `TestOnReset_CommitsTheResetEventInATransactionOfItsOwn` and `TestOnReset_AFailedWriteRollsBackAndStopsTheReset` in [`data/test/messaging_test.go`](../data/test/messaging_test.go) |
 | The follow route checks authority once, sends events from the oldest, narrows by type, resumes with no gap or duplicate, refuses unknown cursors, types, and callers, ends when the stream is recreated, and answers `503` when the stream can't be described | the tests in [`events/test/handler_test.go`](../events/test/handler_test.go) |
 | The service mounts the follow route over the broker, refuses a caller who may not manage service-wide, and streams to one who may | `TestFollow_RefusesACallerWhoMayNotManageServiceWide` and `TestFollow_StreamsTheBrokersEventsToAServiceWideManager` in [`internal/app/test/follow_test.go`](../internal/app/test/follow_test.go) |
-| A NATS server unreachable at startup stops the start | `TestRun_UnreachableBrokerStopsTheStart` in [`internal/app/test/app_test.go`](../internal/app/test/app_test.go) |
+| A NATS server unreachable at startup stops the service's start | `TestRun_UnreachableBrokerStopsTheStart` in [`internal/app/test/app_test.go`](../internal/app/test/app_test.go) |
 | The broker and the relay are readiness checks, and the relay sits above the schema and the broker | `TestGraph_ReadinessChecks` and `TestGraph_RelayAboveTheSchemaAndTheBroker` in [`internal/app/test/graph_test.go`](../internal/app/test/graph_test.go) |
 | `warden events` prints one line per event, stops at `--limit`, sends each `--type` and the `--after` cursor, and fails on a reply that isn't an event stream | the tests in [`tools/warden/internal/app/test/events_test.go`](../tools/warden/internal/app/test/events_test.go) |
 
@@ -191,9 +196,8 @@ warden events: 400 Bad Request: the stream does not know the cursor: "1:0" was t
   loses it keeps following until it reconnects.
 - **The reset event is unit-tested only.** The service mounts no `/admin` route, so no integration
   test drives a reset.
-- **The broker.** go-messaging's NATS broker fails its start when it can't connect, so a NATS
-  server unreachable at startup stops the service's start. While the service runs, the broker's
-  readiness follows its connection; no spike test drives a connection lost while the service runs.
+- **No test drops the NATS connection.** The readiness and catch-up described under Delivery were
+  shown on the running service, with NATS stopped and restarted, and no spike test drives them.
 - **A cursor doesn't survive a recreated stream.** It names the stream's creation time, so a cursor
   from before a recreation gets `400`, and a follow open when the stream is recreated ends.
 - **Nothing consumes the events.** No inbox consumer, outbox retention, or effect computed from a

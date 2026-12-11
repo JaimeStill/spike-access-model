@@ -60,8 +60,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   memberships, grants, label sets, labels, and held labels:
   [Access management](../docs/access-management.md)
 - **events** (built): one event per access-changing command, seed row, and reset, through
-  go-messaging's outbox to a NATS JetStream stream, and the follow route,
-  [`events`](../events/), that a service-wide manager follows:
+  go-messaging's outbox to a NATS JetStream stream, and the route in the
+  [`events`](../events/) package through which a service-wide manager follows them:
   [Access-change events](../docs/access-events.md)
 - **service** (built): the web service, [`cmd/server`](../cmd/server/), that keeps units and documents
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate

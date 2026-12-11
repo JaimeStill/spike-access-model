@@ -13,8 +13,7 @@ whatever its grants. Creating something gives its creator no grant.
 ## Run it
 
 You need Docker and [mise](https://mise.jdx.dev), activated in your shell. From the repository's
-root, install the tools, start PostgreSQL and NATS, which the service needs, and start the service
-on 127.0.0.1:8085:
+root, install the tools, start PostgreSQL and NATS, and start the service on 127.0.0.1:8085:
 
 ```sh
 mise install
@@ -216,15 +215,18 @@ bin/warden unit create --name Contoso --as "$carol"
 ```
 
 `bin/warden --help` lists the commands. The service's terminal shows a `caller` record for each
-request `warden` sends. The pages under `docs/` explain how the service reaches these answers and
-what proves them: [One predicate decides](docs/one-predicate.md),
-[Nested groups](docs/nested-groups.md), [Label sets](docs/label-sets.md), with Hana changing
-Payroll's labels, [Access management](docs/access-management.md), with Ivan managing access, and
-[Access-change events](docs/access-events.md), with Ivan following the events.
+request `warden` sends. These pages explain how the service reaches these answers and what proves
+them:
+
+- [One predicate decides](docs/one-predicate.md)
+- [Nested groups](docs/nested-groups.md)
+- [Label sets](docs/label-sets.md), where Hana changes Payroll's labels
+- [Access management](docs/access-management.md), where Ivan manages access
+- [Access-change events](docs/access-events.md), where Ivan follows the events
 
 ### Clean up
 
-Stop the service with Ctrl+C, then delete the containers and their data:
+Stop the service with Ctrl+C, then delete the PostgreSQL and NATS containers and their data:
 
 ```sh
 mise run db:reset
