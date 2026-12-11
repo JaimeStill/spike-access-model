@@ -430,6 +430,12 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{"<label> must not be empty", []string{"access", "subject", "label", "add", otherID, ""}},
 		{`<label> must not be ".."`, []string{"access", "subject", "label", "remove", otherID, ".."}},
 		{"2 arguments", []string{"access", "subject", "label", "remove", otherID}},
+		{`--type: type "spike.a b" must not contain whitespace`, []string{"events", "--type", "spike.a b"}},
+		{`--type: type "spike..reset": an empty token`, []string{"events", "--type", "spike.unit.created", "--type", "spike..reset"}},
+		{"--type: type: an empty type", []string{"events", "--type", ""}},
+		{"--after must not be empty", []string{"events", "--after", ""}},
+		{"--limit must be at least 1", []string{"events", "--limit", "0"}},
+		{"no arguments", []string{"events", "spike.unit.created"}},
 	} {
 		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
 			s := serve(t, http.StatusOK, "application/json", `{}`)
@@ -492,6 +498,7 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"access", "subject", "label", "list", otherID},
 			{"access", "subject", "label", "add", otherID, "hr"},
 			{"access", "subject", "label", "remove", otherID, "hr"},
+			{"events", "--limit", "1"},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -650,6 +657,21 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"access", "grant", "add", otherID, "reader", "--resource", unitID}, http.StatusConflict,
 			`{"title":"Conflict","status":409,"detail":"the subject already holds the grant"}`,
 			"warden access grant add: 409 Conflict: the subject already holds the grant\n",
+		},
+		"a follow from a caller who may not manage access": {
+			[]string{"events"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden events: 403 Forbidden: the caller may not manage access\n",
+		},
+		"an unknown cursor": {
+			[]string{"events", "--after", "1:5", "--limit", "1"}, http.StatusBadRequest,
+			`{"type":"urn:standards-lab:problem:unknown-cursor","status":400,"detail":"the stream does not know the cursor: \"1:5\" was taken in a stream since recreated"}`,
+			"warden events: 400 Bad Request: the stream does not know the cursor: \"1:5\" was taken in a stream since recreated\n",
+		},
+		"a type outside the service's": {
+			[]string{"events", "--type", "lab.unit.created"}, http.StatusBadRequest,
+			`{"status":400,"detail":"invalid event follow: type \"lab.unit.created\" is not under spike"}`,
+			"warden events: 400 Bad Request: invalid event follow: type \"lab.unit.created\" is not under spike\n",
 		},
 		"no detail": {
 			[]string{"unit", "get", unitID}, http.StatusNotFound,
