@@ -1,8 +1,8 @@
 # goal · experiment.auth.spike-access-model
 
-- **State:** brief ready
-- **Task:** dataset
-- **Branch:** dataset
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -13,7 +13,7 @@
 5. [x] management
 6. [x] events
 7. [x] sharing
-8. [ ] dataset
+8. [x] dataset
 9. [ ] measurement
 10. [ ] spicedb
 11. [ ] answer
@@ -142,10 +142,6 @@ checked against answers that SQL didn't produce.
 
 Two-way. The data is regenerated from its seed, and nothing is released.
 
-## Progress
-
-slices 5/5 committed · standards ✓ · spec ✓ · editor ✓ · full-size proof passed on 9a53539
-
 ## Decisions
 
 - setup: `sdk/access` owns the `access_resource` table, whose IDs units and documents reuse, and one grant table references it; rejected a grant table per domain, which ties sharing and labels to each domain's tables; departs from the `unit_grant` table in `auth-strategy.md` §3; `answer` reports it.
@@ -204,3 +200,5 @@ slices 5/5 committed · standards ✓ · spec ✓ · editor ✓ · full-size pro
 - dataset: sqlate issues no cursor for a sort that mixes directions, so such lists page by number only.
 
 ## Pending edits
+
+- coordinator · roadmap/experiment.auth.spike-access-model.toml: add a task before `answer`, `review`: a comprehensive review, with the architect, of the access model's ontology and every feature of the capability, layer by layer, so that behavior and terminology are right before the answer; append it to `order` between `spicedb` and `answer`. Asked for by the architect at dataset's brief; a `plan` session lands it before `answer` starts.
