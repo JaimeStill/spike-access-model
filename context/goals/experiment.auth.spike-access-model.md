@@ -144,7 +144,7 @@ Two-way. The data is regenerated from its seed, and nothing is released.
 
 ## Progress
 
-slices 5/5 committed (closing one proof gap: no reader partly held an `all` set) · standards — · spec — · editor —
+slices 5/5 committed · standards — · spec — · editor —
 
 ## Decisions
 
