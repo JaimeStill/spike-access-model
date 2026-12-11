@@ -144,7 +144,7 @@ Two-way. The data is regenerated from its seed, and nothing is released.
 
 ## Progress
 
-slices 5/5 committed · standards ✓ · spec ✓ · editor ✓ · the final full-size proof is running
+slices 5/5 committed · standards ✓ · spec ✓ · editor ✓ · full-size proof passed on 9a53539
 
 ## Decisions
 
@@ -200,7 +200,7 @@ slices 5/5 committed · standards ✓ · spec ✓ · editor ✓ · the final ful
 - dataset: `measurement` and `spicedb` report by the 16 named readers; only the largest-organization and service-wide ones grow.
 - dataset: `spicedb` loads from the Go generator and compares with the Go evaluator, never with rows read from PostgreSQL.
 - dataset: none of the 16 readers tells an `all` set from an `any` set, so both proofs also list as a background person who holds part of an `all` set, chosen by that property in `integration/listing_test.go`; `spicedb`'s comparison needs the same reader.
-- dataset: in the first full proof run the closure form took longer than the recursive one at 1 million documents (53 minutes against 30) and less at 100,000 (48 seconds against 86), in single readings on a busy machine; `measurement` looks at the closure form's plan for the service-wide and largest-organization readers.
+- dataset: in two full proof runs the closure form took longer than the recursive one at 1 million documents (48 and 53 minutes against 30) and less at 100,000 (54 and 48 seconds against 84 and 86), in single readings on a busy machine; `measurement` looks at the closure form's plan for the service-wide and largest-organization readers.
 - dataset: sqlate issues no cursor for a sort that mixes directions, so such lists page by number only.
 
 ## Pending edits

@@ -167,19 +167,19 @@ is migrated and analyzed. It fails, and names the command to run, when a databas
 holds anything else, such as a `demo` row. It only reads, and it makes the same comparison again at
 the end. The databases and containers stay up.
 
-These are from this machine's development PostgreSQL. The pages, the slowest page, and the run time
-below are from the first full run, which covered the sixteen named readers. The seventeenth was
-added to the proof after that run. It has been run on its own at both sizes, in 28 seconds, and adds
-40 pages at each.
+These figures are from one run of all seventeen readers, on the development PostgreSQL of a laptop
+with an Intel Core Ultra 9 185H, 22 cores, and 31 GiB of memory:
 
 | | 100,000 | 1 million |
 |---|---|---|
 | Load time | 5.2 to 7.1 seconds | 49.5 to 60.3 seconds |
 | Database size | 61 MB | 527 MB |
-| Pages the proof read | 744 | 1,608 |
-| Slowest page | 0.74 seconds | 18.1 seconds |
+| Pages the proof read | 784 | 1,648 |
+| Time in the recursive form | 84 seconds | 30 minutes |
+| Time in the closure form | 54 seconds | 48 minutes |
+| Slowest page | 0.67 seconds | 10.7 seconds |
 
-That run took 85 minutes. The proof prints each page's time and fails none for being slow, up to a
+The run took 81 minutes. The proof prints each page's time and fails none for being slow, up to a
 limit of ten minutes a page. **These times show what the proof costs, not how fast the service is.**
 They are single readings, many of them of pages a hundred times the service's limit. The planned
 `measurement` task reports latency.
