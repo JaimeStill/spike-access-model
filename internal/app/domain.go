@@ -24,11 +24,11 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 }
 
 func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
-	return unit.New(s.Use(n.SQL), s.Use(n.Access)), nil
+	return unit.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder), nil
 }
 
 func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
-	return document.New(s.Use(n.SQL), s.Use(n.Access)), nil
+	return document.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder), nil
 }
 
 func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {

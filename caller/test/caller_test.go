@@ -103,3 +103,10 @@ func TestFrom_WithoutRequireIsAnError(t *testing.T) {
 		t.Errorf("From = %v, want an error", s)
 	}
 }
+
+func TestRaised_SetsTheCallerExtensionToTheSubjectsID(t *testing.T) {
+	opts := caller.Subject{ID: uuid.MustParse(subject)}.Raised()
+	if len(opts.Extensions) != 1 || opts.Extensions[caller.Extension] != subject || caller.Extension != "caller" {
+		t.Errorf("extensions = %v, want caller set to %s alone", opts.Extensions, subject)
+	}
+}

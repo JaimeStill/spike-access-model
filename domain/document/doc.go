@@ -10,6 +10,9 @@
 //   - [CreateDocument] and [RenameDocument]: the commands' inputs, which
 //     validate themselves.
 //   - [Identity]: a command's result.
+//   - [DocumentCreated], [DocumentRenamed], [LabelAdded], and
+//     [LabelRemoved]: the events the commands emit, with [DocumentData] and
+//     [LabelData], and [Recorder], the recorder they emit through.
 //   - [ErrValidation]: a command input's rejection, a 400.
 //   - [ErrUnitMissing]: a create in a unit that does not exist or in
 //     which the caller may not create a document, a 409.

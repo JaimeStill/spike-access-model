@@ -19,9 +19,10 @@ type Service struct {
 
 // New builds the service over the database the domains share and registers
 // its statements for the startup check. resources adds each document's
-// resource. It performs no I/O.
-func New(db *data.Database, resources *access.Store) *Service {
-	return &Service{store: newStore(db, resources)}
+// resource, and events records each command's event in the command's
+// transaction. It performs no I/O.
+func New(db *data.Database, resources *access.Store, events *Recorder) *Service {
+	return &Service{store: newStore(db, resources, events)}
 }
 
 // List returns one page of the documents subject may read and the read's
@@ -42,7 +43,8 @@ func (s *Service) Find(ctx context.Context, subject caller.Subject, id string) (
 // the document's identity; the two share an ID, and the unit is the
 // resource's parent. An invalid input is [ErrValidation], and a unit that
 // does not exist, or in which subject may not create a document, is
-// [ErrUnitMissing]. It gives subject no grant on the document.
+// [ErrUnitMissing]. It gives subject no grant on the document. A create
+// commits [DocumentCreated] in its transaction.
 func (s *Service) Create(ctx context.Context, subject caller.Subject, c CreateDocument) (Identity, error) {
 	if err := c.Validate(); err != nil {
 		return Identity{}, err
@@ -54,7 +56,8 @@ func (s *Service) Create(ctx context.Context, subject caller.Subject, c CreateDo
 // document is at version, and returns its identity at the next version. An
 // invalid input is [ErrValidation], a document at another version is
 // query.ErrVersionMismatch, and one that does not exist, or that subject may
-// not rename, is sql.ErrNoRows at any version.
+// not rename, is sql.ErrNoRows at any version. The guarded write, the read
+// of the document it left, and [DocumentRenamed] commit in one transaction.
 func (s *Service) Rename(ctx context.Context, subject caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
 	if err := r.Validate(); err != nil {
 		return Identity{}, err
@@ -63,13 +66,16 @@ func (s *Service) Rename(ctx context.Context, subject caller.Subject, id string,
 }
 
 // AddLabel puts the named label on the document with the given ID, without
-// changing the document's version. It checks the label before it writes.
+// changing the document's version. It checks the label, writes, and
+// commits [LabelAdded] in one transaction.
 // subject needn't hold the label, and from the next read the label decides
 // whether subject passes. A document that does not exist, or that subject
 // may not label, is sql.ErrNoRows for any label, whether it exists or the
 // document includes it; a label that does not exist is [ErrLabelMissing]; a
 // label the document already includes is [ErrLabelIncluded]; and a label
-// that is not UTF-8 or holds a NUL character is [ErrValidation].
+// that is not UTF-8 or holds a NUL character is [ErrValidation]. Of two
+// callers who put the same label on at once, one succeeds and the other
+// gets [ErrLabelIncluded]; only the one that succeeds commits an event.
 func (s *Service) AddLabel(ctx context.Context, subject caller.Subject, id, label string) error {
 	if err := validLabel(label); err != nil {
 		return err
@@ -81,7 +87,7 @@ func (s *Service) AddLabel(ctx context.Context, subject caller.Subject, id, labe
 // without changing the document's version. It refuses what
 // [Service.AddLabel] refuses, with the same errors, except that a label the
 // document does not include is [ErrLabelNotIncluded] and one it includes is
-// taken off.
+// taken off, committing [LabelRemoved] in the same transaction.
 func (s *Service) RemoveLabel(ctx context.Context, subject caller.Subject, id, label string) error {
 	if err := validLabel(label); err != nil {
 		return err

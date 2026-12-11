@@ -2,8 +2,10 @@ package document_test
 
 import (
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -42,9 +44,52 @@ var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
-	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return document.Routes(document.New(db, access.New(db.Dialect(), access.Recursive)), limits, logger)
+	h, db, _ := serve(t, responses...)
+	return h, db
+}
+
+func serve(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder, *domaintest.Events) {
+	t.Helper()
+	events := &domaintest.Events{}
+	h, db := domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
+		return document.Routes(document.New(db, access.New(db.Dialect(), access.Recursive), events.Recorder()), limits, logger)
 	}, responses...)
+	return h, db, events
+}
+
+func statements(db *sqltest.Recorder) []sqltest.Call {
+	return slices.DeleteFunc(db.Calls(), func(c sqltest.Call) bool { return c.Op != sqltest.OpExec && c.Op != sqltest.OpQuery })
+}
+
+func assertOneEvent(t *testing.T, events *domaintest.Events, db *sqltest.Recorder, typ, data string) {
+	t.Helper()
+	if ops := db.Ops(); ops[0] != sqltest.OpBegin || ops[len(ops)-1] != sqltest.OpCommit {
+		t.Errorf("calls = %v, want one transaction, committed", ops)
+	}
+	written, inTx := events.Written()
+	if len(written) != 1 || !inTx {
+		t.Fatalf("events = %+v, in a transaction %t, want one in the transaction", written, inTx)
+	}
+	e := written[0]
+	if e.Type != typ || e.Subject != documentID || e.Source != domaintest.Source {
+		t.Errorf("event = %+v, want %s about %s", e, typ, documentID)
+	}
+	if string(e.Data) != data {
+		t.Errorf("data = %s, want %s", e.Data, data)
+	}
+	if !maps.Equal(e.Extensions, map[string]string{caller.Extension: domaintest.Caller}) {
+		t.Errorf("extensions = %v, want the caller alone", e.Extensions)
+	}
+}
+
+func assertNoEvent(t *testing.T, events *domaintest.Events, db *sqltest.Recorder) {
+	t.Helper()
+	if written, _ := events.Written(); len(written) != 0 {
+		t.Errorf("events = %+v, want none", written)
+	}
+	if slices.Contains(db.Ops(), sqltest.OpCommit) {
+		t.Errorf("calls = %v, want no commit", db.Ops())
+	}
 }
 
 func documents(titles ...string) sqltest.Response {
@@ -88,8 +133,20 @@ func labels(rows ...[3]string) sqltest.Response {
 
 var (
 	added    = sqltest.Response{Affected: 1}
-	identity = sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{documentID, int64(1)}}}
-	noRow    = sqltest.Response{Columns: []string{"id", "version"}}
+	identity = stored("Plan", 1)
+	noRow    = stored("", 0)
+)
+
+func stored(title string, version int64) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "unit_id", "title", "version"}}
+	if version > 0 {
+		r.Rows = [][]driver.Value{{documentID, unitID, title, version}}
+	}
+	return r
+}
+
+var (
+	planCreated = `{"id":"` + documentID + `","unit_id":"` + unitID + `","title":"Plan","version":1}`
 )
 
 func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
@@ -104,7 +161,7 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 		"the longest title": {`{"unit_id":"` + unitID + `","title":"` + longest + `"}`, unitID, longest},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, added, identity)
+			h, db, events := serve(t, added, identity)
 			rec := domaintest.Send(h, "POST", "/documents", tc.body)
 			if got := domaintest.Decode[document.Identity](t, rec, http.StatusCreated); got != (document.Identity{ID: documentID, Version: 1}) {
 				t.Errorf("identity = %+v", got)
@@ -123,6 +180,7 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 			if !slices.Equal(resource, []any{id, tc.unit, false}) || !slices.Equal(created, []any{tc.title, id, domaintest.Caller, createCapability}) {
 				t.Errorf("resource = %v, document = %v, want one ID, in %s, titled %q, created as the caller with %s", resource, created, tc.unit, tc.title, createCapability)
 			}
+			assertOneEvent(t, events, db, "spike.document.created", planCreated)
 		})
 	}
 }
@@ -134,11 +192,12 @@ func TestCreate_ARefusalRollsTheTransactionBack(t *testing.T) {
 		"the caller refused":   {added, noRow},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, responses...)
+			h, db, events := serve(t, responses...)
 			domaintest.Send(h, "POST", "/documents", `{"unit_id":"`+unitID+`","title":"Plan"}`)
-			if ops := db.Ops(); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
-				t.Errorf("calls = %v, want a rollback and no commit", ops)
+			if ops := db.Ops(); ops[len(ops)-1] != sqltest.OpRollback {
+				t.Errorf("calls = %v, want a rollback", ops)
 			}
+			assertNoEvent(t, events, db)
 		})
 	}
 }
@@ -228,7 +287,7 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 		"add label: refused":                   {[]sqltest.Response{labelState()}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
 		"add label: an unknown label":          {[]sqltest.Response{unknownLabel}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the label does not exist"},
 		"add label: a label already on":        {[]sqltest.Response{labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
-		"add label: overtaken by another add":  {[]sqltest.Response{labelOff, domaintest.Violation(sqlate.ErrUniqueViolation), labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
+		"add label: overtaken by another add":  {[]sqltest.Response{labelOff, {Affected: 0}, labelOn}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusConflict, "the document already includes the label"},
 		"add label: refused at the write":      {[]sqltest.Response{labelOff, {Affected: 0}, labelState()}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusNotFound, ""},
 		"add label: unreachable":               {[]sqltest.Response{unreachable}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
 		"add label: unreachable at the write":  {[]sqltest.Response{labelOff, unreachable}, "PUT", "/documents/" + documentID + "/labels/hr", "", http.StatusServiceUnavailable, ""},
@@ -242,11 +301,12 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 		"labels: unreachable":                  {[]sqltest.Response{unreachable}, "GET", "/documents/" + documentID + "/labels", "", http.StatusServiceUnavailable, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, _ := routes(t, tc.responses...)
+			h, db, events := serve(t, tc.responses...)
 			rec := domaintest.Send(h, tc.method, tc.path, tc.body, webtest.IfMatch(3))
 			if problem := domaintest.Decode[web.Problem](t, rec, tc.status); problem.Detail != tc.detail {
 				t.Errorf("detail = %q, want %q", problem.Detail, tc.detail)
 			}
+			assertNoEvent(t, events, db)
 			for _, leak := range []string{domaintest.EngineText, domaintest.Constraint} {
 				if strings.Contains(rec.Body.String(), leak) {
 					t.Errorf("body = %s, want nothing of the engine's %q", rec.Body, leak)
@@ -257,15 +317,28 @@ func TestRoutes_MapTheEnginesRefusals(t *testing.T) {
 }
 
 func TestRename_AnswersTheNextVersion(t *testing.T) {
-	h, db := routes(t, sqltest.Response{Affected: 1})
+	h, db, events := serve(t, sqltest.Response{Affected: 1}, stored("Final plan", 4))
 	rec := domaintest.Send(h, "PUT", "/documents/"+documentID, `{"title":"Final plan"}`, webtest.IfMatch(3))
 	if got := domaintest.Decode[document.Identity](t, rec, http.StatusOK); got != (document.Identity{ID: documentID, Version: 4}) {
 		t.Errorf("identity = %+v, want the document at version 4", got)
 	}
-	calls := db.Calls()
-	if len(calls) != 1 || !slices.Equal(calls[0].Args, []any{"Final plan", documentID, int64(3), domaintest.Caller, renameCapability}) {
-		t.Errorf("calls = %+v, want one update bound to the title, the ID, the version sent, the caller, and %s", calls, renameCapability)
+	calls := statements(db)
+	if len(calls) != 2 || !slices.Equal(calls[0].Args, []any{"Final plan", documentID, int64(3), domaintest.Caller, renameCapability}) {
+		t.Errorf("calls = %+v, want an update bound to the title, the ID, the version sent, the caller, and %s, then the read of the document", calls, renameCapability)
 	}
+	assertOneEvent(t, events, db, "spike.document.renamed", `{"id":"`+documentID+`","unit_id":"`+unitID+`","title":"Final plan","version":4}`)
+}
+
+func TestRename_ADocumentOutOfScopeAtItsReadRollsTheRenameBack(t *testing.T) {
+	h, db, events := serve(t, sqltest.Response{Affected: 1}, noRow)
+	rec := domaintest.Send(h, "PUT", "/documents/"+documentID, `{"title":"Final plan"}`, webtest.IfMatch(3))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+	if ops := db.Ops(); ops[len(ops)-1] != sqltest.OpRollback {
+		t.Errorf("calls = %v, want a rollback", ops)
+	}
+	assertNoEvent(t, events, db)
 }
 
 func TestCommands_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
@@ -281,16 +354,20 @@ func TestCommands_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
 			map[int][]any{2: {other, createCapability}},
 		},
 		"rename": {
+			[]sqltest.Response{{Affected: 1}, identity}, "PUT", "/documents/" + documentID, `{"title":"Plan"}`,
+			map[int][]any{1: {other, renameCapability}, 2: {other, renameCapability}},
+		},
+		"rename refused": {
 			[]sqltest.Response{{Affected: 0}, versions(4)}, "PUT", "/documents/" + documentID, `{"title":"Plan"}`,
-			map[int][]any{0: {other, renameCapability}, 1: {other, renameCapability}},
+			map[int][]any{1: {other, renameCapability}, 2: {other, renameCapability}},
 		},
 		"add label": {
 			[]sqltest.Response{labelOff, {Affected: 1}}, "PUT", "/documents/" + documentID + "/labels/hr", "",
-			map[int][]any{0: {other, labelCapability}, 1: {other, labelCapability}},
+			map[int][]any{1: {other, labelCapability}, 2: {other, labelCapability}},
 		},
 		"remove label": {
 			[]sqltest.Response{labelOn, {Affected: 1}}, "DELETE", "/documents/" + documentID + "/labels/hr", "",
-			map[int][]any{0: {other, labelCapability}, 1: {other, labelCapability}},
+			map[int][]any{1: {other, labelCapability}, 2: {other, labelCapability}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -381,21 +458,23 @@ func TestReads_BindTheirCallerAndTheirOwnCapability(t *testing.T) {
 func TestLabelChanges_Answer204WhenTheyChangeTheLabels(t *testing.T) {
 	const path = "/documents/" + documentID + "/labels/"
 	for name, tc := range map[string]struct {
-		method, label, escaped string
-		responses              []sqltest.Response
+		method, label, escaped, event string
+		responses                     []sqltest.Response
 	}{
-		"add: a label put on":       {"PUT", "hr", "hr", []sqltest.Response{labelOff, {Affected: 1}}},
-		"add: an escaped label":     {"PUT", "human resources", "human%20resources", []sqltest.Response{labelOff, {Affected: 1}}},
-		"remove: a label taken off": {"DELETE", "hr", "hr", []sqltest.Response{labelOn, {Affected: 1}}},
-		"remove: an escaped label":  {"DELETE", "human resources", "human%20resources", []sqltest.Response{labelOn, {Affected: 1}}},
+		"add: a label put on":       {"PUT", "hr", "hr", "spike.document.label.added", []sqltest.Response{labelOff, {Affected: 1}}},
+		"add: an escaped label":     {"PUT", "human resources", "human%20resources", "spike.document.label.added", []sqltest.Response{labelOff, {Affected: 1}}},
+		"remove: a label taken off": {"DELETE", "hr", "hr", "spike.document.label.removed", []sqltest.Response{labelOn, {Affected: 1}}},
+		"remove: an escaped label":  {"DELETE", "human resources", "human%20resources", "spike.document.label.removed", []sqltest.Response{labelOn, {Affected: 1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, tc.responses...)
+			h, db, events := serve(t, tc.responses...)
 			rec := domaintest.Send(h, tc.method, path+tc.escaped, "")
 			if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
 				t.Errorf("answer = %d %s, want 204 and no body", rec.Code, rec.Body)
 			}
-			calls := db.Calls()
+			data, _ := json.Marshal(document.LabelData{DocumentID: documentID, Label: tc.label})
+			assertOneEvent(t, events, db, tc.event, string(data))
+			calls := statements(db)
 			if len(calls) != len(tc.responses) {
 				t.Fatalf("calls = %+v, want %d", calls, len(tc.responses))
 			}

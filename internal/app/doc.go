@@ -53,8 +53,9 @@
 // another engine changes those files, the migrations, and each statement
 // whose header declares it native.
 //
-// The domain layer has one node for each package under domain/, and the
-// management node, sdk/access's Manager. The /api group needs one caller on
+// The domain layer has one node for each package under domain/, each
+// emitting its commands' events through the messaging runtime's recorder,
+// and the management node, sdk/access's Manager. The /api group needs one caller on
 // every request, through the caller package's middleware, which hands the
 // caller to the handlers and also wraps the group's 404 and 405 answers: a
 // request no route matches reaches no group middleware. The probes sit
@@ -75,8 +76,8 @@
 // event before a reset seeds. The service mounts no /admin route.
 //
 // The reactors layer holds the messaging runtime, built over the broker and
-// go-messaging's PostgreSQL statements, whose recorder the reset emits
-// through, and the relay, which publishes each committed outbox row, oldest
+// go-messaging's PostgreSQL statements, whose recorder the reset and the
+// domains' commands emit through, and the relay, which publishes each committed outbox row, oldest
 // first, to the broker.
 //
 // The middleware stack runs RequestID ahead of RequestLogger, so a request's
