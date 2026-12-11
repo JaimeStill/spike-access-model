@@ -1,6 +1,6 @@
 # goal · experiment.auth.spike-access-model
 
-- **State:** building
+- **State:** brief ready
 - **Task:** dataset
 - **Branch:** dataset
 
