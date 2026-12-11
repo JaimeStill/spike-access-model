@@ -46,7 +46,8 @@ func Loaded(t testing.TB, name string) *pgtest.Database {
 }
 
 // Server is one service process built without the race detector, whose
-// requests may each take [PageTimeout].
+// requests may each take [PageTimeout]. They share one connection, as a
+// [webtest.Client]'s do.
 type Server struct {
 	cmd    *exec.Cmd
 	output bytes.Buffer
@@ -67,7 +68,7 @@ func Serve(t testing.TB, opts Options) *Server {
 		cmd:    exec.Command("server"),
 		exited: make(chan struct{}),
 		url:    "http://" + addr,
-		client: &http.Client{Timeout: PageTimeout},
+		client: &http.Client{Timeout: PageTimeout, Transport: oneConnection()},
 	}
 	s.cmd.Dir = ".."
 	s.cmd.Env = append(os.Environ(), environment(t, opts, addr)...)
@@ -86,6 +87,13 @@ func Serve(t testing.TB, opts Options) *Server {
 		t.Fatal("the server exited before it was live")
 	}
 	return s
+}
+
+func oneConnection() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxConnsPerHost = 1
+	transport.MaxIdleConnsPerHost = 1
+	return transport
 }
 
 func (s *Server) hasExited() bool {
