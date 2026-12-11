@@ -269,9 +269,13 @@ func (h *handler) changeGrant(w http.ResponseWriter, r *http.Request, run func(c
 		return err
 	}
 	grant := access.Grant{SubjectID: subject, Role: r.PathValue("role"), ResourceID: resource}
-	err = change(r.Context(), h, caller, func(ctx context.Context, tx *sqlate.Tx) error {
-		return run(ctx, tx, caller, grant)
-	}, kind, subject.String(), Grant{SubjectID: grant.SubjectID, Role: grant.Role, ResourceID: grant.ResourceID})
+	_, err = command(r.Context(), h.Database, h.Recorder, func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if err := run(ctx, tx, caller, grant); err != nil {
+			return struct{}{}, err
+		}
+		RaiseGrant(q, kind, Grant{SubjectID: grant.SubjectID, Role: grant.Role, ResourceID: grant.ResourceID}, caller)
+		return struct{}{}, nil
+	})
 	switch {
 	case err != nil && resource != nil:
 		return concealed(err)

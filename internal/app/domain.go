@@ -18,7 +18,7 @@ import (
 
 const (
 	manageCapability = "spike.access.manage"
-	shareCapability  = "spike.document.share"
+	shareCapability  = document.ShareCapability
 	managementEvents = config.EventPrefix + ".access"
 )
 
@@ -35,7 +35,7 @@ func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
 }
 
 func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
-	return document.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder), nil
+	return document.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder, s.Use(n.Management), accessweb.DefineKinds(managementEvents)), nil
 }
 
 func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {

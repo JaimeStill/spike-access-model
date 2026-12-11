@@ -50,6 +50,15 @@ func DefineKinds(prefix string) Kinds {
 	}
 }
 
+// RaiseGrant raises kind, [Kinds.GrantAdded] or [Kinds.GrantRemoved], on
+// q for grant as the grant routes raise it: its subject the grantee's ID,
+// its data grant, and its caller extension attribute caller's ID. A
+// service's own share and revoke routes raise their grant events through
+// it, in the command's transaction.
+func RaiseGrant(q *event.Queue, kind event.EventKind[Grant], grant Grant, caller uuid.UUID) {
+	raise(q, kind, grant.SubjectID.String(), grant, caller)
+}
+
 func raise[T any](q *event.Queue, kind event.EventKind[T], subject string, data T, caller uuid.UUID) {
 	kind.Raise(q, subject, data, event.RaiseOptions{Extensions: map[string]string{callerExtension: caller.String()}})
 }

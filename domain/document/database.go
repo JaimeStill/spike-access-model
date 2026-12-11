@@ -17,6 +17,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
+	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
 
 const (
@@ -26,6 +27,11 @@ const (
 	labelCapability  = "spike.document.label"
 )
 
+// ShareCapability is the capability a share and a revoke need on the
+// document, which the composition root names to the [Sharer] as its share
+// capability.
+const ShareCapability = "spike.document.share"
+
 //go:embed statements/*.sql
 var files embed.FS
 
@@ -33,6 +39,8 @@ type store struct {
 	db          *data.Database
 	resources   *access.Store
 	events      *Recorder
+	sharer      Sharer
+	kinds       accessweb.Kinds
 	stmts       *query.Statements
 	view        query.Projection[Document]
 	createRows  query.Rows[DocumentData]
@@ -43,14 +51,17 @@ type store struct {
 	removeLabel query.Statement
 	labelState  query.Rows[labelState]
 	labels      query.Rows[Label]
+	target      query.Rows[target]
 }
 
-func newStore(db *data.Database, resources *access.Store, events *Recorder) *store {
+func newStore(db *data.Database, resources *access.Store, events *Recorder, sharer Sharer, kinds accessweb.Kinds) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	s := &store{
 		db:          db,
 		resources:   resources,
 		events:      events,
+		sharer:      sharer,
+		kinds:       kinds,
 		stmts:       stmts,
 		view:        stmts.Statement("document_view").Project(query.Scanner[Document]()),
 		createRows:  stmts.Statement("create").Scan(query.Scanner[DocumentData]()),
@@ -61,6 +72,7 @@ func newStore(db *data.Database, resources *access.Store, events *Recorder) *sto
 		removeLabel: stmts.Statement("remove_label"),
 		labelState:  stmts.Statement("label_state").Scan(query.Scanner[labelState]()),
 		labels:      stmts.Statement("labels").Scan(query.Scanner[Label]()),
+		target:      stmts.Statement("target").Scan(query.Scanner[target]()),
 	}
 	db.Register("document", s)
 	return s
@@ -177,6 +189,32 @@ func (s *store) listLabels(ctx context.Context, subject caller.Subject, id strin
 		return nil, err
 	}
 	return []Label{}, nil
+}
+
+type target struct {
+	ID string `db:"id"`
+}
+
+func (s *store) changeShare(ctx context.Context, subject caller.Subject, id uuid.UUID, grantee uuid.UUID, role string, sharing bool) error {
+	run, kind := s.sharer.Revoke, s.kinds.GrantRemoved
+	if sharing {
+		run, kind = s.sharer.Share, s.kinds.GrantAdded
+	}
+	_, err := s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if _, err := s.target.One(ctx, tx, data.Scope(subject, ShareCapability).With("id", id.String())); err != nil {
+			return struct{}{}, err
+		}
+		err := run(ctx, tx, subject.ID, grantee, role, id)
+		if errors.Is(err, access.ErrRefused) {
+			return struct{}{}, fmt.Errorf("%w: %w", sql.ErrNoRows, err)
+		}
+		if err != nil {
+			return struct{}{}, err
+		}
+		accessweb.RaiseGrant(q, kind, accessweb.Grant{SubjectID: grantee, Role: role, ResourceID: &id}, subject.ID)
+		return struct{}{}, nil
+	}), nil)
+	return err
 }
 
 type seed struct{ store *store }
