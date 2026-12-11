@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/spike-access-model/events"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
 const follow = "warden events: "
@@ -222,4 +223,72 @@ func lines(es []followed) []string {
 		out[i] = e.line
 	}
 	return out
+}
+
+func TestEvents_EachManagementCommandEmitsOneEventForItsCaller(t *testing.T) {
+	w := openDemo(t)
+	const prefix = "spike.access."
+	subject := func(kind string) string {
+		t.Helper()
+		id, _ := strings.CutPrefix(strings.TrimSuffix(w.as(ivan).succeed(t, "access", "subject", "create", "--kind", kind), "\n"), "created "+kind+" ")
+		return id
+	}
+	h := subject("human")
+	marked := w.follow(t, is(prefix+"subject.created", h), "--type", prefix+"subject.created")
+	marker := marked[len(marked)-1]
+	assertEvent(t, marker, prefix+"subject.created", h, ivan, eventData("id", h, "kind", "human"))
+
+	g := subject("group")
+	set, lbl := "set-"+uuid.New().String(), "label-"+uuid.New().String()
+	const (
+		memberAdd    = "warden access group member add: "
+		memberRemove = "warden access group member remove: "
+		setCreate    = "warden access label-set create: "
+		labelCreate  = "warden access label create: "
+		labelAdd     = "warden access subject label add: "
+		labelRemove  = "warden access subject label remove: "
+		grantAdd     = "warden access grant add: "
+		grantRemove  = "warden access grant remove: "
+	)
+	w.as(bob).refused(t, "warden access subject create: 403 Forbidden: "+mayNotManage, "access", "subject", "create", "--kind", "human")
+	w.as(bob).refused(t, memberAdd+"403 Forbidden: "+mayNotManage, "access", "group", "member", "add", g, h)
+	w.as(ivan).succeed(t, "access", "group", "member", "add", g, h)
+	w.as(ivan).refused(t, memberAdd+"409 Conflict: "+access.ErrMembershipExists.Error(), "access", "group", "member", "add", g, h)
+	w.as(ivan).succeed(t, "access", "group", "member", "remove", g, h)
+	w.as(ivan).refused(t, memberRemove+"409 Conflict: "+access.ErrMembershipMissing.Error(), "access", "group", "member", "remove", g, h)
+	w.as(bob).refused(t, setCreate+"403 Forbidden: "+mayNotManage, "access", "label-set", "create", "--name", set, "--mode", "any")
+	w.as(ivan).succeed(t, "access", "label-set", "create", "--name", set, "--mode", "any")
+	w.as(ivan).refused(t, setCreate+"409 Conflict: "+access.ErrLabelSetExists.Error(), "access", "label-set", "create", "--name", set, "--mode", "all")
+	w.as(ivan).succeed(t, "access", "label", "create", "--name", lbl, "--set", set)
+	w.as(ivan).refused(t, labelCreate+"409 Conflict: "+access.ErrLabelExists.Error(), "access", "label", "create", "--name", lbl, "--set", set)
+	w.as(bob).refused(t, labelAdd+"403 Forbidden: "+mayNotManage, "access", "subject", "label", "add", h, lbl)
+	w.as(ivan).succeed(t, "access", "subject", "label", "add", h, lbl)
+	w.as(ivan).refused(t, labelAdd+"409 Conflict: "+access.ErrSubjectLabelExists.Error(), "access", "subject", "label", "add", h, lbl)
+	w.as(ivan).succeed(t, "access", "subject", "label", "remove", h, lbl)
+	w.as(ivan).refused(t, labelRemove+"409 Conflict: "+access.ErrSubjectLabelMissing.Error(), "access", "subject", "label", "remove", h, lbl)
+	w.as(bob).refused(t, grantAdd+"404 Not Found", "access", "grant", "add", h, "reader", "--resource", storage)
+	w.as(ivan).succeed(t, "access", "grant", "add", h, "reader", "--resource", storage)
+	w.as(ivan).refused(t, grantAdd+"409 Conflict: "+access.ErrGrantExists.Error(), "access", "grant", "add", h, "reader", "--resource", storage)
+	w.as(ivan).succeed(t, "access", "grant", "remove", h, "reader", "--resource", storage)
+	w.as(ivan).refused(t, grantRemove+"409 Conflict: "+access.ErrGrantMissing.Error(), "access", "grant", "remove", h, "reader", "--resource", storage)
+
+	all := w.follow(t, is(prefix+"grant.removed", h), "--after", marker.cursor)
+	mine := only(all, func(e followed) bool { return slices.Contains([]string{h, g, set, lbl}, e.Sub) })
+	want := []struct{ typ, subject, data string }{
+		{"subject.created", g, eventData("id", g, "kind", "group")},
+		{"membership.added", g, eventData("group_id", g, "member_id", h)},
+		{"membership.removed", g, eventData("group_id", g, "member_id", h)},
+		{"label_set.created", set, eventData("name", set, "mode", "any")},
+		{"label.created", lbl, eventData("name", lbl, "set", set)},
+		{"held_label.given", h, eventData("subject_id", h, "label", lbl)},
+		{"held_label.taken", h, eventData("subject_id", h, "label", lbl)},
+		{"grant.added", h, eventData("subject_id", h, "role", "reader", "resource_id", storage)},
+		{"grant.removed", h, eventData("subject_id", h, "role", "reader", "resource_id", storage)},
+	}
+	if len(mine) != len(want) {
+		t.Fatalf("the events about %s, %s, %s, and %s = %d, want one for each command that succeeded, %d:\n%s", h, g, set, lbl, len(mine), len(want), lines(mine))
+	}
+	for i, e := range mine {
+		assertEvent(t, e, prefix+want[i].typ, want[i].subject, ivan, want[i].data)
+	}
 }

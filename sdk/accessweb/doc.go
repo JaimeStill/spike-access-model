@@ -1,8 +1,9 @@
 // Package accessweb serves sdk/access's management over HTTP: a route group
 // any service built on go-web-sdk mounts, over a [Manager] it declares and
-// sdk/access's Manager satisfies. It imports sdk/access, go-web-sdk,
-// sqlate, and the standard library, and nothing of the service that mounts
-// it.
+// sdk/access's Manager satisfies, and emits each management command's
+// event through a recorder the service may pass. It imports sdk/access,
+// go-core's event package, go-web-sdk, sqlate, and the standard library,
+// and nothing of the service that mounts it.
 //
 // The package's API:
 //
@@ -10,14 +11,18 @@
 //     and the service-wide authority check.
 //   - [Routes]: the route groups' inputs, whose [Routes.Groups] builds
 //     them.
+//   - [Recorder]: the recorder the groups emit through.
 //   - [CreateSubject]: the subject create's body.
-//   - [Subject]: a subject as the routes present it, in the subject list
-//     and a group's member list.
-//   - [Grant]: a grant as the routes present it, in the grant list.
+//   - [Subject]: a subject as the routes present it, in the subject list,
+//     a group's member list, and the create's event.
+//   - [Grant]: a grant as the routes present it, in the grant list and a
+//     grant's events.
 //   - [LabelSet]: a label set as the routes take and present it, in its
-//     create and its list.
+//     create, its list, and the create's event.
 //   - [Label]: a label as the routes take and present it, in its create,
-//     the label list, and a subject's label list.
+//     the label list, a subject's label list, and the create's event.
+//   - [Membership]: a membership's events' data.
+//   - [HeldLabel]: a held label's events' data.
 //
 // # Statuses
 //

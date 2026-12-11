@@ -159,6 +159,11 @@ type server struct {
 
 func serve(t *testing.T, m accessweb.Manager, caller func(*http.Request) (uuid.UUID, error)) server {
 	t.Helper()
+	return serveEmitting(t, m, caller, nil)
+}
+
+func serveEmitting(t *testing.T, m accessweb.Manager, caller func(*http.Request) (uuid.UUID, error), events *accessweb.Recorder) server {
+	t.Helper()
 	pool, rec := sqltest.Open(t)
 	api := web.NewGroup("/api")
 	for _, g := range (accessweb.Routes{
@@ -167,6 +172,8 @@ func serve(t *testing.T, m accessweb.Manager, caller func(*http.Request) (uuid.U
 		Caller:   caller,
 		Limits:   web.Limits{DefaultSize: 20, MaxSize: 100, Cursor: true},
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Recorder: events,
+		Prefix:   prefix,
 	}).Groups() {
 		api.Mount(g)
 	}

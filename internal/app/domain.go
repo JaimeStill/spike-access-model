@@ -11,11 +11,15 @@ import (
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
 	"github.com/JaimeStill/spike-access-model/events"
+	"github.com/JaimeStill/spike-access-model/internal/config"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
 
-const manageCapability = "spike.access.manage"
+const (
+	manageCapability = "spike.access.manage"
+	managementEvents = config.EventPrefix + ".access"
+)
 
 func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Unit = g.Define("unit", n.newUnit)
@@ -58,6 +62,8 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 		Caller:   callerID,
 		Limits:   reads,
 		Logger:   logger,
+		Recorder: s.Use(n.Runtime).Recorder,
+		Prefix:   managementEvents,
 	}
 	for _, g := range management.Groups() {
 		api.Mount(g)
