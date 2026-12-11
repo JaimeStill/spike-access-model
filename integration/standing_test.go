@@ -214,16 +214,13 @@ func proveReader(t *testing.T, c getter, e *evaluator.Evaluator, subject uuid.UU
 
 type readAs struct {
 	form   access.Form
-	reader string
+	reader dataset.Reader
 }
 
 func proveSize(t *testing.T, s standingSize) map[readAs]rowsByPath {
 	t.Helper()
-	d := dataset.Generate(dataset.Seed, s.size)
-	e, err := evaluator.New(d)
-	if err != nil {
-		t.Fatalf("the evaluator: %v", err)
-	}
+	p := proofAt(t, s.size)
+	d, e := p.data, p.evaluator
 	db := integration.Loaded(t, s.database())
 	if !t.Run("before", func(t *testing.T) { wantAsLoaded(t, s, db, d) }) {
 		t.FailNow()
@@ -235,11 +232,11 @@ func proveSize(t *testing.T, s standingSize) map[readAs]rowsByPath {
 			Env:      append(under(form), fmt.Sprintf("APP_READS_MAX_SIZE=%d", walkedPageSize)),
 		})
 		var pages []pageTime
-		for _, reader := range d.Readers {
+		for _, reader := range p.readers {
 			t.Run(reader.Name, func(t *testing.T) {
 				returned := proveReader(t, timed{server, reader.Name, &pages}, e, reader.SubjectID)
 				if !slices.Contains(readersOfNoFixedReach, reader.Name) {
-					fixed[readAs{form, reader.Name}] = returned
+					fixed[readAs{form, reader}] = returned
 				}
 			})
 		}
@@ -287,13 +284,14 @@ func TestStanding_EveryReadersListsMatchTheEvaluatorAtBothSizes(t *testing.T) {
 		t.Run(s.name, func(t *testing.T) { fixed[s] = proveSize(t, s) })
 	}
 	t.Run("fixed reach", func(t *testing.T) {
+		readers := proofAt(t, smaller.size).readers
 		eachForm(t, func(t *testing.T, form access.Form) {
-			for _, reader := range dataset.Generate(dataset.Seed, dataset.Docs2K).Readers {
+			for _, reader := range readers {
 				if slices.Contains(readersOfNoFixedReach, reader.Name) {
 					continue
 				}
 				t.Run(reader.Name, func(t *testing.T) {
-					key := readAs{form, reader.Name}
+					key := readAs{form, reader}
 					wantTheSameLists(t, fixed[smaller][key], fixed[larger][key])
 				})
 			}

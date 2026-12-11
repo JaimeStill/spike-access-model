@@ -7,9 +7,11 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/JaimeStill/spike-access-model/dataset"
 	"github.com/JaimeStill/spike-access-model/dataset/evaluator"
@@ -31,6 +33,57 @@ func eachForm(t *testing.T, test func(t *testing.T, form access.Form)) {
 	for _, form := range forms {
 		t.Run(string(form), func(t *testing.T) { test(t, form) })
 	}
+}
+
+const partOfAnAllSet = "part-of-an-all-set"
+
+func firstPersonBlockedByPartOfAnAllSet(t *testing.T, d *dataset.Dataset, e *evaluator.Evaluator) dataset.Reader {
+	t.Helper()
+	allAsAny := *d
+	allAsAny.LabelSets = slices.Clone(d.LabelSets)
+	for i := range allAsAny.LabelSets {
+		allAsAny.LabelSets[i].Mode = dataset.Any
+	}
+	mistaken, err := evaluator.New(&allAsAny)
+	if err != nil {
+		t.Fatalf("the evaluator with every set marked any: %v", err)
+	}
+	read := func(e *evaluator.Evaluator, subject uuid.UUID) int {
+		documents, err := e.Documents(subject, evaluator.DocumentOptions{})
+		if err != nil {
+			t.Fatalf("evaluate the documents of %s: %v", subject, err)
+		}
+		return len(documents)
+	}
+	for _, s := range d.Subjects {
+		named := slices.ContainsFunc(d.Readers, func(r dataset.Reader) bool { return r.SubjectID == s.ID })
+		if named || s.Kind != dataset.Human {
+			continue
+		}
+		reads := read(e, s.ID)
+		if blocked := read(mistaken, s.ID) - reads; blocked > 0 {
+			t.Logf("%s is %s, who reads %d documents and would read %d more if every all set were any", partOfAnAllSet, s.ID, reads, blocked)
+			return dataset.Reader{Name: partOfAnAllSet, SubjectID: s.ID}
+		}
+	}
+	t.Fatal("no background person is blocked from a document by holding only part of its labels from an all set")
+	return dataset.Reader{}
+}
+
+type proof struct {
+	data      *dataset.Dataset
+	evaluator *evaluator.Evaluator
+	readers   []dataset.Reader
+}
+
+func proofAt(t *testing.T, size dataset.Size) proof {
+	t.Helper()
+	d := dataset.Generate(dataset.Seed, size)
+	e, err := evaluator.New(d)
+	if err != nil {
+		t.Fatalf("the evaluator: %v", err)
+	}
+	return proof{d, e, append(slices.Clone(d.Readers), firstPersonBlockedByPartOfAnAllSet(t, d, e))}
 }
 
 type unit struct {

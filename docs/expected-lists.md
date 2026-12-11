@@ -1,10 +1,11 @@
 # Every list matches
 
 **Result:** on generated data, every list page and total checked equals an expected result computed
-without SQL, at 2,000, 100,000, and 1 million documents. Sixteen readers, from one who holds nothing
-to a service-wide `operator`, list units and documents through the service's API in both group
-forms. At the two full sizes each reader's whole lists are checked in 10,000-row pages, and 100-row
-pages are only sampled. A reader whose reach is fixed gets the same lists at both full sizes.
+without SQL, at 2,000, 100,000, and 1 million documents. Seventeen readers, from one who holds
+nothing to a service-wide `operator`, list units and documents through the service's API in both
+group forms. At the two full sizes each reader's whole lists are checked in 10,000-row pages, and
+100-row pages are only sampled. A reader whose reach is fixed gets the same lists at both full
+sizes.
 
 The expected lists come from an evaluator in Go,
 [`dataset/evaluator`](../dataset/evaluator/doc.go), over rows that [`dataset`](../dataset/doc.go)
@@ -34,8 +35,27 @@ One document in five is shared, with one to five holders. One in ten is labeled:
 The readers cover each way to reach a document: a grant on the document, on a unit, or on the whole
 service, held by a person, by a machine, or by a group. One belongs to nested groups and one to 100
 groups. One overlaps its own grants. Two hold the same unit grant, one with the labels and one
-without. Two read nothing: one holds no grant, and one is a service-wide `administrator`. The
-constants in [`readers.go`](../dataset/readers.go) name and describe all sixteen.
+without. Two read nothing: one holds no grant, and one is a service-wide `administrator`. These are
+the sixteen named readers, and the constants in [`readers.go`](../dataset/readers.go) describe each.
+
+The seventeenth has no name in the data. Each of the sixteen holds every label its documents need
+from an `all` set, or none, so none of them shows whether an `all` set asks for every label. The
+proof adds a person who holds some but not all, directly or through a group. Its output calls that
+reader `part-of-an-all-set`.
+
+- **How the person is chosen.** The evaluator lists each unnamed person's documents twice: once by
+  the rules, and once with every `all` set marked `any`. The first person, in the order generated,
+  whose second list is longer is the reader. The proof fails if there is none.
+- **What that guarantees.** The extra documents are ones the person's grants reach and only a partly
+  held `all` set blocks. A service that treated `all` as `any` would return them, and the lists
+  would differ.
+
+| | 2,000 | 100,000 | 1 million |
+|---|---|---|---|
+| Documents the person reads | 217 | 919 | 919 |
+| Documents only a partly held `all` set blocks | 1 | 5 | 5 |
+
+The person is the same at 100,000 and 1 million, and another at 2,000.
 
 ## What the two sides share
 
@@ -68,9 +88,14 @@ the service must each reproduce them.
 Both compare the rows, the total on every page, whether more rows follow, and whether the page gives
 a cursor.
 
+The proof was also run against a service whose predicate was changed to be wrong. With `all` sets
+treated as `any`, it fails in both forms, at 2,000 and at 100,000 documents. Only the seventeenth
+reader's lists differ at 2,000, and at 100,000 that reader alone was run. With `any` sets treated as
+`all`, it fails in both forms at 2,000, on the reader who belongs to nested groups.
+
 For fixed reach, the proof keeps every row the service returned in the 100,000 walk and compares it
 with the row in the same place in the 1 million walk. It compares the service with itself here, not
-with the evaluator. This covers twelve readers. The other four are the reader of the largest
+with the evaluator. This covers thirteen readers. The other four are the reader of the largest
 organization, who gets a second grant at 1 million, and the three service-wide readers.
 
 ## The tests that prove it
@@ -105,7 +130,10 @@ is migrated and analyzed. It fails, and names the command to run, when a databas
 holds anything else, such as a `demo` row. It only reads, and it makes the same comparison again at
 the end. The databases and containers stay up.
 
-On this machine's development PostgreSQL:
+These are from this machine's development PostgreSQL. The pages, the slowest page, and the run time
+below are from the first full run, which covered the sixteen named readers. The seventeenth was
+added to the proof after that run. It has been run on its own at both sizes, in 28 seconds, and adds
+40 pages at each.
 
 | | 100,000 | 1 million |
 |---|---|---|
@@ -114,7 +142,7 @@ On this machine's development PostgreSQL:
 | Pages the proof read | 744 | 1,608 |
 | Slowest page | 0.74 seconds | 18.1 seconds |
 
-The whole run took 85 minutes. It prints each page's time and fails none for being slow, up to a
+That run took 85 minutes. The proof prints each page's time and fails none for being slow, up to a
 limit of ten minutes a page. **These times show what the proof costs, not how fast the service is.**
 They are single readings, many of them of pages a hundred times the service's limit. The
 `measurement` task reports latency.
@@ -126,10 +154,7 @@ They are single readings, many of them of pages a hundred times the service's li
 - **Filters, and the other sorts, are proven at 2,000 documents only.**
 - **Some sorts page by number only.** sqlate gives no cursor for a sort that mixes directions, or
   for one on a unit's `parent_id`, which can be null. Their pages are checked by number.
-- **No generated reader holds only some of a document's `all` labels.** Each holds every label its
-  documents need from an `all` set, or none. With the predicate changed to treat `all` sets as
-  `any`, the lists still matched at 2,000 documents, and at 100,000 in the recursive form. The
-  `demo` answers failed: the Finance reporter, who holds one of Payroll's two labels, read Payroll.
-  [Label sets](label-sets.md) lists the tests that cover this rule.
+- **One reader at each size holds only part of an `all` set.** It proves the rule on the few
+  documents in the table above. [Label sets](label-sets.md) lists the tests that cover this rule.
 - **Single reads and commands aren't run at the full sizes.**
 - **The data is one shape from one seed.** It says nothing about how real usage is spread.

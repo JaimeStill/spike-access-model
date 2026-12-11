@@ -139,11 +139,8 @@ func requireATitleRepeatedAcrossPages(t *testing.T, e *evaluator.Evaluator, subj
 }
 
 func TestDataset_EveryReadersListsMatchTheEvaluator(t *testing.T) {
-	d := dataset.Generate(dataset.Seed, dataset.Docs2K)
-	e, err := evaluator.New(d)
-	if err != nil {
-		t.Fatalf("the evaluator: %v", err)
-	}
+	p := proofAt(t, dataset.Docs2K)
+	d, e := p.data, p.evaluator
 	serviceReader, _ := d.Reader(dataset.ServiceReader)
 	requireATitleRepeatedAcrossPages(t, e, serviceReader)
 
@@ -151,7 +148,7 @@ func TestDataset_EveryReadersListsMatchTheEvaluator(t *testing.T) {
 	load(t, db, d)
 	eachForm(t, func(t *testing.T, form access.Form) {
 		c := integration.Start(t, integration.Options{Database: db, Env: under(form)}).Client()
-		for _, reader := range d.Readers {
+		for _, reader := range p.readers {
 			t.Run(reader.Name, func(t *testing.T) {
 				t.Parallel()
 				caller := as(reader.SubjectID.String())
