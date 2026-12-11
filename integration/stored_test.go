@@ -4,15 +4,14 @@ package integration_test
 
 import (
 	"slices"
+	"testing"
 
 	msgpg "github.com/standards-lab/go-messaging/postgres"
-
-	"testing"
+	"github.com/standards-lab/sqlate/migrate"
+	"github.com/standards-lab/sqlate/postgres/pgtest"
 
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
-	"github.com/standards-lab/sqlate/migrate"
-	"github.com/standards-lab/sqlate/postgres/pgtest"
 )
 
 func texts(t *testing.T, db *pgtest.Database, query string) []string {

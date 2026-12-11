@@ -72,7 +72,7 @@ func storedTables(d *dataset.Dataset) []storedTable {
 	dated := func(created, updated time.Time) string {
 		return fmt.Sprintf("1 %d %d", created.UnixMicro(), updated.UnixMicro())
 	}
-	const serviceResource = "00000000-0000-4000-8000-000000000001 none false"
+	const serviceResource = access.ServiceResource + " none false"
 	resources := slices.Concat(
 		[]string{serviceResource},
 		rowsOf(d.Units, func(u dataset.Unit) string { return fmt.Sprintf("%s %s true", u.ID, optional(u.ParentID)) }),
@@ -185,26 +185,15 @@ func prove[Got, Want any](t *testing.T, c getter, caller webtest.Header, lists [
 	return returned
 }
 
-func unitsPath(o order) string     { return "/api/units" + listQuery(o, nil) }
-func documentsPath(o order) string { return "/api/documents" + listQuery(o, nil) }
-
 func proveReader(t *testing.T, c getter, e *evaluator.Evaluator, subject uuid.UUID) rowsByPath {
 	t.Helper()
 	var units []listing[datedUnit, dataset.Unit]
 	for _, o := range standingUnitOrders {
-		want, err := e.Units(subject, evaluator.UnitOptions{Sort: o.sorts()})
-		if err != nil {
-			t.Fatalf("evaluate the units by %s: %v", o.sort, err)
-		}
-		units = append(units, listing[datedUnit, dataset.Unit]{unitsPath(o), o.continues, want, sameUnit})
+		units = append(units, unitListing(t, e, subject, o))
 	}
 	var documents []listing[document, dataset.Document]
 	for _, o := range standingDocumentOrders {
-		want, err := e.Documents(subject, evaluator.DocumentOptions{Sort: o.sorts()})
-		if err != nil {
-			t.Fatalf("evaluate the documents by %s: %v", o.sort, err)
-		}
-		documents = append(documents, listing[document, dataset.Document]{documentsPath(o), o.continues, want, sameDocument})
+		documents = append(documents, documentListing(t, e, subject, o, evaluator.DocumentOptions{}))
 	}
 	caller := as(subject.String())
 	returned := prove(t, c, caller, units)
@@ -256,7 +245,7 @@ func wantTheSameLists(t *testing.T, smaller, larger rowsByPath) {
 		paths = append(paths, unitsPath(o))
 	}
 	for _, o := range standingDocumentOrders {
-		paths = append(paths, documentsPath(o))
+		paths = append(paths, documentsPath(o, evaluator.DocumentOptions{}))
 	}
 	for _, path := range paths {
 		small, inSmaller := smaller[path]

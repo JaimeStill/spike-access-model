@@ -13,11 +13,12 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/go-web-sdk/webtest"
+
 	"github.com/JaimeStill/spike-access-model/dataset"
 	"github.com/JaimeStill/spike-access-model/dataset/evaluator"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
-	"github.com/standards-lab/go-web-sdk"
-	"github.com/standards-lab/go-web-sdk/webtest"
 )
 
 var asCaller = webtest.Header{Name: "Dev-Subject", Value: "00000000-0000-7000-8000-0000000000aa"}
@@ -194,6 +195,39 @@ func (l listing[Got, Want]) walk(t *testing.T, c getter, caller webtest.Header, 
 		cursor = p.Next
 	}
 	return rows
+}
+
+func unitsPath(o order) string { return "/api/units" + listQuery(o, nil) }
+
+func documentsPath(o order, filter evaluator.DocumentOptions) string {
+	filters := url.Values{}
+	if filter.UnitID != uuid.Nil() {
+		filters.Set("unit_id", filter.UnitID.String())
+	}
+	if filter.TitleLike != "" {
+		filters.Set("title[like]", filter.TitleLike)
+	}
+	return "/api/documents" + listQuery(o, filters)
+}
+
+func unitListing(t *testing.T, e *evaluator.Evaluator, subject uuid.UUID, o order) listing[datedUnit, dataset.Unit] {
+	t.Helper()
+	want, err := e.Units(subject, evaluator.UnitOptions{Sort: o.sorts()})
+	if err != nil {
+		t.Fatalf("evaluate the units by %s: %v", o.sort, err)
+	}
+	return listing[datedUnit, dataset.Unit]{unitsPath(o), o.continues, want, sameUnit}
+}
+
+func documentListing(t *testing.T, e *evaluator.Evaluator, subject uuid.UUID, o order, filter evaluator.DocumentOptions) listing[document, dataset.Document] {
+	t.Helper()
+	path := documentsPath(o, filter)
+	filter.Sort = o.sorts()
+	want, err := e.Documents(subject, filter)
+	if err != nil {
+		t.Fatalf("evaluate the documents by %s: %v", o.sort, err)
+	}
+	return listing[document, dataset.Document]{path, o.continues, want, sameDocument}
 }
 
 func listQuery(o order, filters url.Values) string {

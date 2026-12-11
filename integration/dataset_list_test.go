@@ -3,7 +3,6 @@
 package integration_test
 
 import (
-	"net/url"
 	"testing"
 	"uuid"
 
@@ -69,11 +68,7 @@ func unitListings(t *testing.T, e *evaluator.Evaluator, subject uuid.UUID) []lis
 	t.Helper()
 	var all []listing[datedUnit, dataset.Unit]
 	for _, o := range unitOrders {
-		want, err := e.Units(subject, evaluator.UnitOptions{Sort: o.sorts()})
-		if err != nil {
-			t.Fatalf("evaluate the units by %s: %v", o.sort, err)
-		}
-		all = append(all, listing[datedUnit, dataset.Unit]{"/api/units" + listQuery(o, nil), o.continues, want, sameUnit})
+		all = append(all, unitListing(t, e, subject, o))
 	}
 	return all
 }
@@ -93,32 +88,22 @@ func fullestUnit(documents evaluator.List[dataset.Document]) uuid.UUID {
 func documentListings(t *testing.T, e *evaluator.Evaluator, subject, unitForNone uuid.UUID) []listing[document, dataset.Document] {
 	t.Helper()
 	var all []listing[document, dataset.Document]
-	add := func(o order, unitID uuid.UUID, pattern string) evaluator.List[dataset.Document] {
-		want, err := e.Documents(subject, evaluator.DocumentOptions{Sort: o.sorts(), UnitID: unitID, TitleLike: pattern})
-		if err != nil {
-			t.Fatalf("evaluate the documents by %s: %v", o.sort, err)
-		}
-		filters := url.Values{}
-		if unitID != uuid.Nil() {
-			filters.Set("unit_id", unitID.String())
-		}
-		if pattern != "" {
-			filters.Set("title[like]", pattern)
-		}
-		all = append(all, listing[document, dataset.Document]{"/api/documents" + listQuery(o, filters), o.continues, want, sameDocument})
-		return want
+	add := func(o order, filter evaluator.DocumentOptions) evaluator.List[dataset.Document] {
+		l := documentListing(t, e, subject, o, filter)
+		all = append(all, l)
+		return l.want
 	}
 	unitID := unitForNone
 	for _, o := range documentOrders {
-		if want := add(o, uuid.Nil(), ""); len(want) > 0 {
+		if want := add(o, evaluator.DocumentOptions{}); len(want) > 0 {
 			unitID = fullestUnit(want)
 		}
 	}
 	for _, o := range []order{{"title", true}, {"-updated_at", true}} {
-		add(o, unitID, "")
+		add(o, evaluator.DocumentOptions{UnitID: unitID})
 		for _, pattern := range titlePatterns {
-			add(o, uuid.Nil(), pattern)
-			add(o, unitID, pattern)
+			add(o, evaluator.DocumentOptions{TitleLike: pattern})
+			add(o, evaluator.DocumentOptions{UnitID: unitID, TitleLike: pattern})
 		}
 	}
 	return all
