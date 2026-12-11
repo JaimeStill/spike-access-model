@@ -95,8 +95,14 @@ var (
 	// resource, [ServiceResource], which takes neither.
 	ErrTargetRefused = errors.New("the service resource takes no grant and no label")
 
-	// ErrRefused reports a management command from a caller that does not
-	// hold the management capability where the command needs it.
+	// ErrRoleRefused reports a share or a revoke of a role outside the
+	// shareable roles the service names, a role that does not exist
+	// included.
+	ErrRoleRefused = errors.New("the role is not one a sharer may give or take")
+
+	// ErrRefused reports a management or a share command from a caller
+	// that does not hold the management or the share capability where the
+	// command needs it.
 	ErrRefused = errors.New("the caller may not manage access")
 )
 

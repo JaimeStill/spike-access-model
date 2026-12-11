@@ -6,6 +6,10 @@
 //   - [Service], built by [New]: the domain's operations, one per endpoint,
 //     and [Service.Seed] and [Service.LabelSeed], its parts of the named
 //     states.
+//   - [Sharer]: the share and revoke commands [Service.Share] and
+//     [Service.Revoke] run, sdk/access's Manager.
+//   - [ShareCapability]: the capability a share and a revoke need on the
+//     document.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Document]: the read shape, and [Label], a label on a document.
 //   - [CreateDocument] and [RenameDocument]: the commands' inputs, which

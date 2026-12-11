@@ -21,6 +21,8 @@ const (
 	managementEvents = config.EventPrefix + ".access"
 )
 
+var shareableRoles = []string{"reader", "editor"}
+
 func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Unit = g.Define("unit", n.newUnit)
 	n.Document = g.Define("document", n.newDocument)
@@ -32,11 +34,11 @@ func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
 }
 
 func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
-	return document.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder), nil
+	return document.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder, s.Use(n.Management), accessweb.DefineKinds(managementEvents)), nil
 }
 
 func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {
-	return access.NewManager(s.Use(n.Access), manageCapability), nil
+	return access.NewManager(s.Use(n.Access), manageCapability, document.ShareCapability, shareableRoles), nil
 }
 
 func callerID(r *http.Request) (uuid.UUID, error) {

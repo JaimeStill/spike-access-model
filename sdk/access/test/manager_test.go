@@ -19,8 +19,10 @@ import (
 func managed(t *testing.T, form access.Form) (*world, *access.Manager) {
 	t.Helper()
 	w := filledIn(t, form)
-	return w, access.NewManager(w.store, manage)
+	return w, access.NewManager(w.store, manage, share, shareable)
 }
+
+var shareable = []string{"reader", "curator"}
 
 func ids(subjects []access.Subject) []uuid.UUID {
 	out := make([]uuid.UUID, len(subjects))

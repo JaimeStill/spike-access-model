@@ -13,16 +13,18 @@
 //     given to both [Patterns] and [New].
 //   - [ServiceResource]: the ID of the service resource, which stands for
 //     the whole service.
-//   - [Manager], built by [NewManager] over a Store and the management
-//     capability's name: the management commands,
+//   - [Manager], built by [NewManager] over a Store, the management
+//     capability's name, the share capability's name, and the shareable
+//     roles: the management commands,
 //     [Manager.CreateSubject], [Manager.AddMembership],
 //     [Manager.RemoveMembership], [Manager.AddGrant],
 //     [Manager.RemoveGrant], [Manager.AddLabelSet], [Manager.AddLabel],
 //     [Manager.AddSubjectLabel], and [Manager.RemoveSubjectLabel], and
 //     lists, [Manager.Subjects], [Manager.Members], [Manager.Grants],
 //     [Manager.LabelSets], [Manager.Labels], and [Manager.SubjectLabels],
-//     each authorized by the scope pattern, and
-//     [Manager.AuthorizeService], the service-wide authority check alone.
+//     each authorized by the scope pattern,
+//     [Manager.AuthorizeService], the service-wide authority check alone,
+//     and the share commands, [Manager.Share] and [Manager.Revoke].
 //   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
@@ -63,7 +65,10 @@
 //     or a resource's label, that names what doesn't exist.
 //   - [ErrKindRefused]: a subject whose kind is none of the three.
 //   - [ErrTargetRefused]: a grant or a label on the service resource.
-//   - [ErrRefused]: a management command the caller may not run.
+//   - [ErrRoleRefused]: a share or a revoke of a role outside the
+//     shareable roles.
+//   - [ErrRefused]: a management or a share command the caller may not
+//     run.
 //
 // # The decision
 //
@@ -98,5 +103,16 @@
 // container lets its holder grant anything beneath the container, the
 // management capability's own role included. [Manager.Grants] shows a
 // caller the grants on what it manages, and the service-wide grants when
-// it manages service-wide. The package names no capability of its own.
+// it manages service-wide.
+//
+// # Sharing
+//
+// [Manager.Share] and [Manager.Revoke] give and take a grant on one
+// resource, a container or not. A [Manager] tests the scope pattern
+// on the resource under the share capability, which the service names, so
+// a grant of it on a container lets its holder share anything beneath the
+// container. A sharer gives and takes only the shareable roles the service
+// names, and takes a grant of one whoever gave it.
+//
+// The package names no capability or role of its own.
 package access

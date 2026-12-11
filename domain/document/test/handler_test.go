@@ -25,6 +25,7 @@ import (
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/internal/domaintest"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
+	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
 
 const (
@@ -50,9 +51,15 @@ func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest
 
 func serve(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder, *domaintest.Events) {
 	t.Helper()
+	return serveSharing(t, &sharer{}, responses...)
+}
+
+func serveSharing(t *testing.T, sharer document.Sharer, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder, *domaintest.Events) {
+	t.Helper()
 	events := &domaintest.Events{}
 	h, db := domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return document.Routes(document.New(db, access.New(db.Dialect(), access.Recursive), events.Recorder()), limits, logger)
+		svc := document.New(db, access.New(db.Dialect(), access.Recursive), events.Recorder(), sharer, accessweb.DefineKinds(managementEvents))
+		return document.Routes(svc, limits, logger)
 	}, responses...)
 	return h, db, events
 }
@@ -244,6 +251,10 @@ func TestRoutes_RefuseInvalidInputBeforeTheDatabase(t *testing.T) {
 		"add label: a NUL character":       {"PUT", "/documents/" + documentID + "/labels/h%00r", "", "", 400, "no NUL character"},
 		"remove label: a malformed ID":     {"DELETE", "/documents/nope/labels/hr", "", "", 400, "UUID"},
 		"remove label: an invalid byte":    {"DELETE", "/documents/" + documentID + "/labels/h%FFr", "", "", 400, "label must be UTF-8"},
+		"share: a malformed ID":            {"PUT", "/documents/nope/shares/" + granteeID + "/reader", "", "", 400, "UUID"},
+		"share: a malformed subject":       {"PUT", "/documents/" + documentID + "/shares/nope/reader", "", "", 400, "UUID"},
+		"revoke: a malformed ID":           {"DELETE", "/documents/nope/shares/" + granteeID + "/reader", "", "", 400, "UUID"},
+		"revoke: a malformed subject":      {"DELETE", "/documents/" + documentID + "/shares/nope/reader", "", "", 400, "UUID"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, db := routes(t)
