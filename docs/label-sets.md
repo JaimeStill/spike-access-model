@@ -13,9 +13,10 @@ the groups that contain it. A resource with no labels blocks no one. A label app
 resource, so a labeled unit blocks nothing beneath it. The service labels documents only.
 
 Label sets, labels, and the labels each subject holds live in [`sdk/access`](../sdk/access/), which
-names no unit or document. The service has no route that adds or removes them, so the `demo` data
-adds them through `sdk/access`'s Go functions `Store.AddLabelSet`, `Store.AddLabel`,
-`Store.AddSubjectLabel`, and `Store.AddResourceLabel`.
+names no unit or document. The `demo` data adds them through `sdk/access`'s Go functions
+`Store.AddLabelSet`, `Store.AddLabel`, `Store.AddSubjectLabel`, and `Store.AddResourceLabel`. An
+administrator creates label sets and labels, and gives and takes held labels, through the routes
+[Access management](access-management.md) describes.
 
 Each function validates before it writes. It refuses, with its own error, a row that already exists,
 a missing set, label, subject, or resource, and a mode other than `all` or `any`. It checks the
@@ -256,10 +257,7 @@ shows each caller's document list with the labels in place.
 
 ## Limits
 
-- **Nothing manages label sets, labels, or held labels through the API or `warden`.** Only the seed
-  and `sdk/access`'s Go functions add them. The planned `management` task adds routes for subjects,
-  groups, memberships, grants, and labels.
-- **Nothing removes a label set, a label, or a held label.** Only a document's labels can be taken
+- **Nothing removes a label set or a label.** A held label and a document's labels can be taken
   off.
 - **A label change emits no event.** The planned `events` task adds one event per access-changing
   command.
@@ -272,4 +270,5 @@ shows each caller's document list with the labels in place.
   the predicate.
 - **A label nobody holds can hide a document from everyone.** A labeler who adds a label it lacks
   loses the document, and only a caller who passes every set on it and may label it can take the
-  label off.
+  label off. An administrator gives the label to such a caller, as
+  [Access management](access-management.md#the-way-back) shows.

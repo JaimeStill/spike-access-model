@@ -14,7 +14,8 @@ These pages in the architecture repository apply:
 - `standards/go-elemental/principles/cli-applications.md`: `tools/warden`.
 - `standards/go-elemental/principles/construction-and-execution.md`
 - `standards/go-elemental/principles/dependencies.md`: `sdk/access` imports the standard library and
-  sqlate alone.
+  sqlate alone; `sdk/accessweb` imports `sdk/access`, go-web-sdk, sqlate, and the standard library,
+  and no spike package.
 - `standards/go-elemental/principles/domain-files.md`
 - `standards/go-elemental/principles/dsl-driven-services.md`: every `.sql` file.
 - `standards/go-elemental/principles/lifecycle-and-context.md`

@@ -219,9 +219,10 @@ func TestDemo_EachCallerDoesWhatItsGrantsAllow(t *testing.T) {
 		"the On call group itself": {
 			onCall, []string{"group"}, []string{engineering, platform, storage, finance}, allDocuments, onCallReach,
 		},
-		"the Staff group itself":  {staff, []string{"group"}, nil, []string{handbook}, reach{}},
-		"Hana, labeler of a unit": {hana, []string{"human"}, []string{finance}, []string{budget, payroll}, reach{}},
-		"an ID with no subject":   {uuid.New().String(), nil, nil, nil, reach{}},
+		"the Staff group itself":                                      {staff, []string{"group"}, nil, []string{handbook}, reach{}},
+		"Hana, labeler of a unit":                                     {hana, []string{"human"}, []string{finance}, []string{budget, payroll}, reach{}},
+		"Ivan, administrator of the whole service, who reads nothing": {ivan, []string{"human"}, nil, nil, reach{}},
+		"an ID with no subject":                                       {uuid.New().String(), nil, nil, nil, reach{}},
 	}
 	eachForm(t, func(t *testing.T, form access.Form) {
 		for name, tc := range callers {
@@ -284,7 +285,7 @@ func TestDemo_ACursorContinuesUnderItsSendersScope(t *testing.T) {
 		"Carol, who it was issued to": {carol, demoDocuments[1:5], new(5)},
 		"Alice":                       {alice, demoDocuments[1:4], new(3)},
 		"the Finance reporter":        {reporter, demoDocuments[4:5], new(1)},
-		"Erin":                        {erin, []titled{}, nil},
+		"Erin":                        {erin, []titled{}, new(0)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := printed[web.Page[titled]](t, w.as(tc.caller).succeed(t, append(slices.Clone(list), "--cursor", first.Next)...))

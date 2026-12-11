@@ -47,13 +47,14 @@ frank=5eed0001-0000-4000-8000-000000000011
 grace=5eed0001-0000-4000-8000-000000000012
 backup=5eed0001-0000-4000-8000-000000000013
 hana=5eed0001-0000-4000-8000-000000000014
+ivan=5eed0001-0000-4000-8000-000000000015
 ```
 
 Each grant gives its caller a role. A reader reads units and documents, an editor also creates and
 renames documents, and an operator also creates units and changes documents' labels. A labeler reads
-units and documents and changes documents' labels. A grant on a unit covers the unit and
-everything beneath it. A grant to a group covers its members, and the members of any group inside
-it:
+units and documents and changes documents' labels. An administrator manages access and reads no unit
+or document. A grant on a unit covers the unit and everything beneath it. A grant to a group covers
+its members, and the members of any group inside it:
 
 | Caller | Grants |
 |---|---|
@@ -67,6 +68,7 @@ it:
 | Grace | none of her own; a member of the group Finance staff |
 | Backup agent, a machine | none of its own; a member of the group Engineering staff |
 | Hana | labeler on the unit Finance |
+| Ivan | administrator on the whole service |
 
 The groups nest two deep. On call is in both Engineering staff and Finance staff, which are both in
 Staff:
@@ -216,7 +218,8 @@ bin/warden unit create --name Contoso --as "$carol"
 request `warden` sends. [One predicate decides](docs/one-predicate.md) explains how the service
 reaches these answers and what proves them, [Nested groups](docs/nested-groups.md) does the same for
 groups, and [Label sets](docs/label-sets.md) does the same for labels, with Hana changing Payroll's
-labels.
+labels. [Access management](docs/access-management.md) shows Ivan managing access, and the way
+back from a label nobody holds.
 
 ### Clean up
 

@@ -201,7 +201,7 @@ func labelRemoveCommand(client *graph.Node[*api.Client]) *cli.Command {
 		(*api.Client).Delete)
 }
 
-func labelChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string) error) *cli.Command {
+func labelChangeCommand(client *graph.Node[*api.Client], name, summary, line string, send func(*api.Client, context.Context, string, url.Values) error) *cli.Command {
 	var (
 		id    uuid.UUID
 		label string
@@ -219,7 +219,7 @@ func labelChangeCommand(client *graph.Node[*api.Client], name, summary, line str
 			return input.Label("<label>", label)
 		},
 		Run: func(ctx context.Context, inv *cli.Invocation) error {
-			if err := send(inv.Get(client), ctx, labels(id)+"/"+url.PathEscape(label)); err != nil {
+			if err := send(inv.Get(client), ctx, labels(id)+"/"+url.PathEscape(label), nil); err != nil {
 				return err
 			}
 			_, err := fmt.Fprintf(inv.Stdout, line, id, label)

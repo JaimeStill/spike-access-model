@@ -13,7 +13,8 @@
     { "id": "5eed0001-0000-4000-8000-000000000011", "kind": "human", "name": "Frank" },
     { "id": "5eed0001-0000-4000-8000-000000000012", "kind": "human", "name": "Grace" },
     { "id": "5eed0001-0000-4000-8000-000000000013", "kind": "machine", "name": "Backup agent" },
-    { "id": "5eed0001-0000-4000-8000-000000000014", "kind": "human", "name": "Hana" }
+    { "id": "5eed0001-0000-4000-8000-000000000014", "kind": "human", "name": "Hana" },
+    { "id": "5eed0001-0000-4000-8000-000000000015", "kind": "human", "name": "Ivan" }
   ],
   "memberships": [
     { "group_id": "5eed0001-0000-4000-8000-000000000007", "member_id": "5eed0001-0000-4000-8000-000000000008" },
@@ -51,7 +52,8 @@
     { "subject_id": "5eed0001-0000-4000-8000-000000000008", "role": "reader", "resource_id": "5eed0002-0000-4000-8000-000000000002" },
     { "subject_id": "5eed0001-0000-4000-8000-000000000009", "role": "reader", "resource_id": "5eed0002-0000-4000-8000-000000000005" },
     { "subject_id": "5eed0001-0000-4000-8000-000000000010", "role": "editor", "resource_id": "5eed0002-0000-4000-8000-000000000004" },
-    { "subject_id": "5eed0001-0000-4000-8000-000000000014", "role": "labeler", "resource_id": "5eed0002-0000-4000-8000-000000000005" }
+    { "subject_id": "5eed0001-0000-4000-8000-000000000014", "role": "labeler", "resource_id": "5eed0002-0000-4000-8000-000000000005" },
+    { "subject_id": "5eed0001-0000-4000-8000-000000000015", "role": "administrator", "resource_id": null }
   ],
   "label_sets": [
     { "name": "compartment", "mode": "all" },

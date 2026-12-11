@@ -153,7 +153,7 @@ func TestScope_ALabeledContainerBlocksNothingBeneathIt(t *testing.T) {
 		}{
 			"granted the labeled container": {"east", beneath},
 			"granted its ancestor":          {"library", library},
-			"service-wide":                  {everywhere, append([]string{"archive", "ledger", "loose page"}, library...)},
+			"service-wide":                  {everywhere, append([]string{"archive", "ledger", "loose page", service}, library...)},
 		} {
 			t.Run(name, func(t *testing.T) {
 				subject := w.subject(t, access.Human, held{"reader", tc.on})
@@ -309,7 +309,7 @@ func TestLabels_RefuseWhatAlreadyExists(t *testing.T) {
 func TestLabels_EveryRefusalLeavesTheTransactionUsable(t *testing.T) {
 	eachForm(t, func(t *testing.T, form access.Form) {
 		w := filledIn(t, form)
-		holder, unknown := w.subject(t, access.Human), uuid.New()
+		holder, bare, unknown := w.subject(t, access.Human), w.subject(t, access.Human), uuid.New()
 		atlas := *w.id(t, "atlas")
 		w.must(t, func(tx *sqlate.Tx) error {
 			return errors.Join(
@@ -368,6 +368,15 @@ func TestLabels_EveryRefusalLeavesTheTransactionUsable(t *testing.T) {
 			"a label the resource includes": {func(tx *sqlate.Tx) error {
 				return w.store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: atlas, Label: "hr"})
 			}, access.ErrResourceLabelExists},
+			"the removal of a label the subject doesn't hold": {func(tx *sqlate.Tx) error {
+				return w.store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: bare, Label: "hr"})
+			}, access.ErrSubjectLabelMissing},
+			"the removal of a label that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: holder, Label: "emea"})
+			}, access.ErrSubjectLabelMissing},
+			"the removal of a label from a subject that doesn't exist": {func(tx *sqlate.Tx) error {
+				return w.store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: unknown, Label: "hr"})
+			}, access.ErrSubjectLabelMissing},
 		}
 		for name, tc := range refusals {
 			t.Run(name, func(t *testing.T) {
@@ -386,6 +395,47 @@ func TestLabels_EveryRefusalLeavesTheTransactionUsable(t *testing.T) {
 			if n := w.count(t, table); n != want {
 				t.Errorf("%s rows = %d, want %d", table, n, want)
 			}
+		}
+	})
+}
+
+func TestRemoveSubjectLabel_TakesTheLabelFromItsHolderAndTheirMembers(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w := labeledIn(t, form)
+		granted, other := w.subject(t, access.Group, held{"reader", "east shelf"}), w.subject(t, access.Group)
+		member := w.subject(t, access.Human)
+		w.join(t, granted, member)
+		w.chain(t, granted, other)
+		w.wear(t, granted, "hr")
+		w.wear(t, other, "hr")
+		w.wear(t, member, "finance")
+		take := func(subject uuid.UUID, label string) {
+			t.Helper()
+			w.must(t, func(tx *sqlate.Tx) error {
+				return w.store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: subject, Label: label})
+			})
+		}
+		for _, step := range []struct {
+			name    string
+			subject uuid.UUID
+			label   string
+			want    []string
+		}{
+			{"hr from the granted group, which another group holds for", granted, "hr", sorted("east shelf", "atlas", "bestiary")},
+			{"hr from the group that holds for it", other, "hr", []string{"east shelf"}},
+		} {
+			take(step.subject, step.label)
+			if got := w.names(t, w.sess, "in_scope", scope(member, read)); !slices.Equal(got, step.want) {
+				t.Errorf("after taking %s: in scope = %q, want %q", step.name, got, step.want)
+			}
+		}
+		w.wear(t, member, "hr")
+		take(member, "finance")
+		if got, want := w.names(t, w.sess, "in_scope", scope(member, read)), sorted("east shelf", "atlas"); !slices.Equal(got, want) {
+			t.Errorf("after taking the member's own finance: in scope = %q, want %q", got, want)
+		}
+		if n := w.count(t, "access_subject_label"); n != 1 {
+			t.Errorf("subject labels = %d, want the member's hr alone", n)
 		}
 	})
 }

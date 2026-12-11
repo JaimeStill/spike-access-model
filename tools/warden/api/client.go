@@ -83,18 +83,20 @@ func (c *Client) Replace(ctx context.Context, path string, version int64, body a
 	return id, err
 }
 
-// Put puts nothing to path and expects the service's 204.
-func (c *Client) Put(ctx context.Context, path string) error {
-	return c.empty(ctx, http.MethodPut, path)
+// Put puts nothing to path, with query, and expects the service's 204.
+func (c *Client) Put(ctx context.Context, path string, query url.Values) error {
+	return c.empty(ctx, http.MethodPut, path, query)
 }
 
-// Delete deletes path and expects the service's 204.
-func (c *Client) Delete(ctx context.Context, path string) error {
-	return c.empty(ctx, http.MethodDelete, path)
+// Delete deletes path, with query, and expects the service's 204.
+func (c *Client) Delete(ctx context.Context, path string, query url.Values) error {
+	return c.empty(ctx, http.MethodDelete, path, query)
 }
 
-func (c *Client) empty(ctx context.Context, method, path string) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.base.JoinPath(path).String(), nil)
+func (c *Client) empty(ctx context.Context, method, path string, query url.Values) error {
+	target := c.base.JoinPath(path)
+	target.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
 	if err != nil {
 		return err
 	}

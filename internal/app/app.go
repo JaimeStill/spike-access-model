@@ -44,8 +44,9 @@ type Nodes struct {
 	SQL             *graph.Node[*data.Database]
 	Access          *graph.Node[*access.Store]
 
-	Unit     *graph.Node[*unit.Service]
-	Document *graph.Node[*document.Service]
+	Unit       *graph.Node[*unit.Service]
+	Document   *graph.Node[*document.Service]
+	Management *graph.Node[*access.Manager]
 
 	Schema *graph.Node[*admin.Service]
 

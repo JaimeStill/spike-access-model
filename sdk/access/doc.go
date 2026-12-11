@@ -11,12 +11,25 @@
 //     under [Namespace]. Its one pattern, scope, is the predicate.
 //   - [Form], [Recursive] or [Closure]: how nested groups are followed,
 //     given to both [Patterns] and [New].
+//   - [ServiceResource]: the ID of the service resource, which stands for
+//     the whole service.
+//   - [Manager], built by [NewManager] over a Store and the management
+//     capability's name: the management commands,
+//     [Manager.CreateSubject], [Manager.AddMembership],
+//     [Manager.RemoveMembership], [Manager.AddGrant],
+//     [Manager.RemoveGrant], [Manager.AddLabelSet], [Manager.AddLabel],
+//     [Manager.AddSubjectLabel], and [Manager.RemoveSubjectLabel], and
+//     lists, [Manager.Subjects], [Manager.Members], [Manager.Grants],
+//     [Manager.LabelSets], [Manager.Labels], and [Manager.SubjectLabels],
+//     each authorized by the scope pattern.
+//   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],
 //     [Store.AddMembership], [Store.AddLabelSet], [Store.AddLabel],
-//     [Store.AddSubjectLabel], and [Store.AddResourceLabel], removes a
-//     membership with [Store.RemoveMembership], and checks its statements
-//     against the live schema with [Store.Verify].
+//     [Store.AddSubjectLabel], and [Store.AddResourceLabel], removes them
+//     with [Store.RemoveGrant], [Store.RemoveMembership], and
+//     [Store.RemoveSubjectLabel], and checks its statements against the
+//     live schema with [Store.Verify].
 //   - [Subject], with its [Kind], [Human], [Machine], or [Group]: who holds
 //     grants.
 //   - [Resource]: what a grant applies to.
@@ -31,6 +44,11 @@
 //   - [ErrLabelSetExists] and [ErrLabelExists]: a name already in use.
 //   - [ErrSubjectLabelExists] and [ErrResourceLabelExists]: a label the
 //     subject already holds or the resource already includes.
+//   - [ErrGrantExists] and [ErrMembershipExists]: a grant the subject
+//     already holds, or a membership the group already has.
+//   - [ErrGrantMissing], [ErrMembershipMissing], and
+//     [ErrSubjectLabelMissing]: the removal of a grant, a membership, or a
+//     subject's label that isn't there.
 //   - [ErrParentRefused]: a parent that can't contain the resource.
 //   - [ErrGroupRefused]: a membership in what isn't a group.
 //   - [ErrCycleRefused]: a membership that would make a group contain
@@ -38,8 +56,13 @@
 //   - [ErrSubjectMissing], [ErrRoleMissing], and [ErrResourceMissing]: a
 //     grant, a membership, or a label that names what doesn't exist.
 //   - [ErrModeRefused]: a label set whose mode is neither all nor any.
+//   - [ErrNameRefused]: a label set's or a label's name that can't be
+//     stored as text and name one path segment.
 //   - [ErrLabelSetMissing] and [ErrLabelMissing]: a label, or a subject's
 //     or a resource's label, that names what doesn't exist.
+//   - [ErrKindRefused]: a subject whose kind is none of the three.
+//   - [ErrTargetRefused]: a grant or a label on the service resource.
+//   - [ErrRefused]: a management command the caller may not run.
 //
 // # The decision
 //
@@ -62,4 +85,17 @@
 //
 // The statement then takes two more parameters: access_subject, the
 // subject's UUID, and access_capability, the capability's name.
+//
+// # Management
+//
+// What isn't a resource, such as the subjects, the label sets, the labels,
+// and the labels subjects hold, is managed service-wide: a [Manager] tests
+// the scope pattern on [ServiceResource] under the management capability,
+// which the service names and its role grants service-wide. A grant on a
+// resource is managed on the resource: a [Manager] tests the scope pattern
+// on the resource under the same capability, so a grant of it on a
+// container lets its holder grant anything beneath the container, the
+// management capability's own role included. [Manager.Grants] shows a
+// caller the grants on what it manages, and the service-wide grants when
+// it manages service-wide. The package names no capability of its own.
 package access

@@ -31,14 +31,9 @@ func Read[T any](ctx context.Context, s sqlate.Session, p query.Projection[T], q
 }
 
 // Paging reports a collection read's outcome in the envelope's terms: the
-// total (nil for query.NoTotal, an empty page past the first), whether a
-// further page exists, and the cursor to it.
+// total, whether a further page exists, and the cursor to it.
 func Paging[T any](c query.Collection[T]) web.Paging {
-	p := web.Paging{More: c.More, Next: string(c.Next)}
-	if c.Total != query.NoTotal {
-		p.Total = new(c.Total)
-	}
-	return p
+	return web.Paging{Total: new(c.Total), More: c.More, Next: string(c.Next)}
 }
 
 func directives(fields []query.Field, q web.Query) (query.Directives, error) {

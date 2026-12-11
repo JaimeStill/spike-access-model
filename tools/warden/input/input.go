@@ -44,6 +44,17 @@ func Text(what, value string) error {
 // empty, "." or "..", and must be UTF-8 holding no NUL character. Its error
 // names what, the argument that held value.
 func Label(what, value string) error {
+	return segment(what, value)
+}
+
+// Role reports the first rule that keeps value, a role's name, from naming
+// one path segment, the rules of [Label]. Its error names what, the
+// argument that held value.
+func Role(what, value string) error {
+	return segment(what, value)
+}
+
+func segment(what, value string) error {
 	switch {
 	case value == "":
 		return errors.New(what + " must not be empty")

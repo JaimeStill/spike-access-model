@@ -62,6 +62,42 @@ var (
 	// ErrResourceLabelExists reports a label put on a resource that
 	// already includes it.
 	ErrResourceLabelExists = errors.New("the resource already includes the label")
+
+	// ErrGrantExists reports a grant the subject already holds.
+	ErrGrantExists = errors.New("the subject already holds the grant")
+
+	// ErrGrantMissing reports the removal of a grant the subject does not
+	// hold.
+	ErrGrantMissing = errors.New("the subject does not hold the grant")
+
+	// ErrMembershipExists reports a membership a group already has.
+	ErrMembershipExists = errors.New("the subject is already a member of the group")
+
+	// ErrMembershipMissing reports the removal of a membership a group
+	// does not have.
+	ErrMembershipMissing = errors.New("the subject is not a member of the group")
+
+	// ErrSubjectLabelMissing reports the removal of a label the subject
+	// does not hold.
+	ErrSubjectLabelMissing = errors.New("the subject does not hold the label")
+
+	// ErrNameRefused reports a label set's or a label's name that is
+	// blank, ".", or "..", longer than 200 characters, or not UTF-8, or
+	// that holds a control character or U+FFFD, so it can't be stored as
+	// text and name one path segment.
+	ErrNameRefused = errors.New(`the name must not be blank, ".", or "..", must be at most 200 characters, and must be UTF-8 without a control character or U+FFFD`)
+
+	// ErrKindRefused reports a subject whose kind is neither [Human],
+	// [Machine], nor [Group].
+	ErrKindRefused = errors.New("the subject's kind is neither human, machine, nor group")
+
+	// ErrTargetRefused reports a grant on, or a label put on, the service
+	// resource, [ServiceResource], which takes neither.
+	ErrTargetRefused = errors.New("the service resource takes no grant and no label")
+
+	// ErrRefused reports a management command from a caller that does not
+	// hold the management capability where the command needs it.
+	ErrRefused = errors.New("the caller may not manage access")
 )
 
 var refusals = map[string]error{
@@ -71,9 +107,11 @@ var refusals = map[string]error{
 	"access_uq_resource_parent":          ErrResourceExists,
 	"access_fk_resource_parent":          ErrParentRefused,
 	"access_cc_resource_parent_not_self": ErrParentRefused,
+	"access_uq_grant":                    ErrGrantExists,
 	"access_fk_grant_subject":            ErrSubjectMissing,
 	"access_fk_grant_role":               ErrRoleMissing,
 	"access_fk_grant_resource":           ErrResourceMissing,
+	"access_pk_membership":               ErrMembershipExists,
 	"access_fk_membership_group":         ErrGroupRefused,
 	"access_fk_membership_member":        ErrSubjectMissing,
 	"access_pk_label_set":                ErrLabelSetExists,

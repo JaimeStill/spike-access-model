@@ -90,6 +90,7 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 		reply        string
 		method, path string
 		body         string
+		query        string
 		ifMatch      []string
 		stdout       string
 	}{
@@ -149,6 +150,90 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 			method: "PUT", path: "/api/documents/" + otherID + "/labels/r&d%2Feast%20%25",
 			stdout: "added label \"r&d/east %\" to document " + otherID + "\n",
 		},
+		"access subject create": {
+			args: []string{"access", "subject", "create", "--kind", "machine"}, status: 201, reply: `{"id":"` + otherID + `","kind":"machine"}`,
+			method: "POST", path: "/api/subjects", body: `{"kind":"machine"}`,
+			stdout: "created machine " + otherID + "\n",
+		},
+		"access subject list": {
+			args: []string{"access", "subject", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/subjects", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access group create": {
+			args: []string{"access", "group", "create"}, status: 201, reply: `{"id":"` + otherID + `","kind":"group"}`,
+			method: "POST", path: "/api/subjects", body: `{"kind":"group"}`,
+			stdout: "created group " + otherID + "\n",
+		},
+		"access group member list": {
+			args: []string{"access", "group", "member", "list", strings.ToUpper(unitID)}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/subjects/" + unitID + "/members", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access group member add": {
+			args: []string{"access", "group", "member", "add", unitID, otherID}, status: 204,
+			method: "PUT", path: "/api/subjects/" + unitID + "/members/" + otherID,
+			stdout: "added " + otherID + " to group " + unitID + "\n",
+		},
+		"access group member remove": {
+			args: []string{"access", "group", "member", "remove", unitID, otherID}, status: 204,
+			method: "DELETE", path: "/api/subjects/" + unitID + "/members/" + otherID,
+			stdout: "removed " + otherID + " from group " + unitID + "\n",
+		},
+		"access grant add service-wide": {
+			args: []string{"access", "grant", "add", strings.ToUpper(otherID), "administrator"}, status: 204,
+			method: "PUT", path: "/api/grants/" + otherID + "/administrator",
+			stdout: "granted \"administrator\" to " + otherID + " service-wide\n",
+		},
+		"access grant add on a resource": {
+			args: []string{"access", "grant", "add", otherID, "reader", "--resource", strings.ToUpper(unitID)}, status: 204,
+			method: "PUT", path: "/api/grants/" + otherID + "/reader", query: "resource=" + unitID,
+			stdout: "granted \"reader\" to " + otherID + " on " + unitID + "\n",
+		},
+		"access grant remove service-wide": {
+			args: []string{"access", "grant", "remove", otherID, "operator"}, status: 204,
+			method: "DELETE", path: "/api/grants/" + otherID + "/operator",
+			stdout: "revoked \"operator\" from " + otherID + " service-wide\n",
+		},
+		"access grant remove on a resource, a role that needs escaping": {
+			args: []string{"access", "grant", "remove", otherID, "r&d/lead %", "--resource", unitID}, status: 204,
+			method: "DELETE", path: "/api/grants/" + otherID + "/r&d%2Flead%20%25", query: "resource=" + unitID,
+			stdout: "revoked \"r&d/lead %\" from " + otherID + " on " + unitID + "\n",
+		},
+		"access grant list": {
+			args: []string{"access", "grant", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/grants", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access label-set create": {
+			args: []string{"access", "label-set", "create", "--name", "clearance", "--mode", "all"}, status: 201, reply: `{"name":"clearance","mode":"all"}`,
+			method: "POST", path: "/api/label-sets", body: `{"name":"clearance","mode":"all"}`,
+			stdout: "created label set \"clearance\", marked all\n",
+		},
+		"access label-set list": {
+			args: []string{"access", "label-set", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/label-sets", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access label create": {
+			args: []string{"access", "label", "create", "--name", "r&d/east %", "--set", "region"}, status: 201, reply: `{"name":"r&d/east %","set":"region"}`,
+			method: "POST", path: "/api/labels", body: `{"name":"r\u0026d/east %","set":"region"}`,
+			stdout: "created label \"r&d/east %\" in set \"region\"\n",
+		},
+		"access label list": {
+			args: []string{"access", "label", "list"}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/labels", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access subject label list": {
+			args: []string{"access", "subject", "label", "list", strings.ToUpper(otherID)}, status: 200, reply: `{"items":[],"total":0}`,
+			method: "GET", path: "/api/subjects/" + otherID + "/labels", stdout: "{\n  \"items\": [],\n  \"total\": 0\n}\n",
+		},
+		"access subject label add": {
+			args: []string{"access", "subject", "label", "add", otherID, "hr"}, status: 204,
+			method: "PUT", path: "/api/subjects/" + otherID + "/labels/hr",
+			stdout: "added label \"hr\" to subject " + otherID + "\n",
+		},
+		"access subject label remove, a label that needs escaping": {
+			args: []string{"access", "subject", "label", "remove", otherID, "r&d/east %"}, status: 204,
+			method: "DELETE", path: "/api/subjects/" + otherID + "/labels/r&d%2Feast%20%25",
+			stdout: "removed label \"r&d/east %\" from subject " + otherID + "\n",
+		},
 		"document label remove, a label of dots": {
 			args: []string{"document", "label", "remove", otherID, "..."}, status: 204,
 			method: "DELETE", path: "/api/documents/" + otherID + "/labels/...",
@@ -164,8 +249,8 @@ func TestAPI_OneCommandPerRoute(t *testing.T) {
 				t.Errorf("result = %+v, want code 0 and stdout %q", r, tc.stdout)
 			}
 			got := s.only(t)
-			if got.method != tc.method || got.path != tc.path || got.body != tc.body || len(got.query) != 0 {
-				t.Errorf("request = %+v, want %s %s with body %s", got, tc.method, tc.path, tc.body)
+			if got.method != tc.method || got.path != tc.path || got.body != tc.body || got.query.Encode() != tc.query {
+				t.Errorf("request = %+v, want %s %s?%s with body %s", got, tc.method, tc.path, tc.query, tc.body)
 			}
 			if !slices.Equal(got.ifMatch, tc.ifMatch) {
 				t.Errorf("If-Match = %q, want %q", got.ifMatch, tc.ifMatch)
@@ -204,6 +289,33 @@ func TestAPI_ListsSendTheReadFlags(t *testing.T) {
 	})
 	t.Run("two units' documents", func(t *testing.T) {
 		expectQuery(t, []string{"document", "list", "--unit", unitID, "--unit", otherID}, "unit_id="+unitID+"&unit_id="+otherID)
+	})
+	t.Run("one kind of subject", func(t *testing.T) {
+		expectQuery(t, []string{"access", "subject", "list", "--kind", "human", "--size", "2"}, "kind=human&size=2")
+	})
+	t.Run("two kinds of subject", func(t *testing.T) {
+		expectQuery(t, []string{"access", "subject", "list", "--kind", "human", "--kind", "machine"}, "kind=human&kind=machine")
+	})
+	t.Run("a group's members", func(t *testing.T) {
+		expectQuery(t, []string{"access", "group", "member", "list", unitID, "--cursor", "abc", "--filter", "kind=human"}, "cursor=abc&kind=human")
+	})
+	t.Run("grants", func(t *testing.T) {
+		expectQuery(t, []string{"access", "grant", "list", "--filter", "resource_id[null]", "--filter", "role=reader", "--sort", "subject_id", "--size", "5"}, "resource_id[null]=&role=reader&size=5&sort=subject_id")
+	})
+	t.Run("label sets", func(t *testing.T) {
+		expectQuery(t, []string{"access", "label-set", "list", "--filter", "mode=any", "--sort", "name"}, "mode=any&sort=name")
+	})
+	t.Run("one set's labels", func(t *testing.T) {
+		expectQuery(t, []string{"access", "label", "list", "--set", "region", "--size", "2"}, "set=region&size=2")
+	})
+	t.Run("two sets' labels", func(t *testing.T) {
+		expectQuery(t, []string{"access", "label", "list", "--set", "region", "--set", "clearance"}, "set=region&set=clearance")
+	})
+	t.Run("a subject's labels", func(t *testing.T) {
+		expectQuery(t, []string{"access", "subject", "label", "list", otherID, "--cursor", "abc", "--filter", "set=region"}, "cursor=abc&set=region")
+	})
+	t.Run("groups", func(t *testing.T) {
+		expectQuery(t, []string{"access", "group", "list", "--sort", "-id", "--page", "2"}, "kind=group&page=2&sort=-id")
 	})
 }
 
@@ -281,6 +393,43 @@ func TestAPI_RefusedInputIsAUsageErrorAndSendsNothing(t *testing.T) {
 		{`--filter "name" must be`, []string{"unit", "list", "--filter", "name"}},
 		{`--filter "=a" must be`, []string{"unit", "list", "--filter", "=a"}},
 		{`--filter "page=2" names no field; use --page`, []string{"unit", "list", "--filter", "page=2"}},
+		{"required flag", []string{"access", "subject", "create"}},
+		{`--kind "person" is not human, machine, or group`, []string{"access", "subject", "create", "--kind", "person"}},
+		{`--kind "" is not human, machine, or group`, []string{"access", "subject", "create", "--kind", ""}},
+		{`--kind "robot" is not human, machine, or group`, []string{"access", "subject", "list", "--kind", "robot"}},
+		{"group list lists groups alone", []string{"access", "group", "list", "--filter", "kind=human"}},
+		{"unknown command", []string{"access", "subject", "delete"}},
+		{`<group>: "nope" is not a UUID`, []string{"access", "group", "member", "add", "nope", otherID}},
+		{`<member>: "nope" is not a UUID`, []string{"access", "group", "member", "remove", unitID, "nope"}},
+		{`<group>: "nope" is not a UUID`, []string{"access", "group", "member", "list", "nope"}},
+		{"2 arguments", []string{"access", "group", "member", "add", unitID}},
+		{"1 argument", []string{"access", "group", "member", "list"}},
+		{"--page must be at least 1", []string{"access", "group", "member", "list", unitID, "--page", "0"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "grant", "add", "nope", "reader"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "grant", "remove", "nope", "reader"}},
+		{"<role> must not be empty", []string{"access", "grant", "add", otherID, ""}},
+		{`<role> must not be ".."`, []string{"access", "grant", "remove", otherID, ".."}},
+		{`--resource: "nope" is not a UUID`, []string{"access", "grant", "add", otherID, "reader", "--resource", "nope"}},
+		{`--resource: "" is not a UUID`, []string{"access", "grant", "remove", otherID, "reader", "--resource", ""}},
+		{"2 arguments", []string{"access", "grant", "add", otherID}},
+		{"--size must be at least 1", []string{"access", "grant", "list", "--size", "0"}},
+		{"unknown command", []string{"access", "grant", "show"}},
+		{"required flag", []string{"access", "label-set", "create", "--name", "clearance"}},
+		{`--mode "some" is not all or any`, []string{"access", "label-set", "create", "--name", "clearance", "--mode", "some"}},
+		{"--name must not be blank", []string{"access", "label-set", "create", "--name", " ", "--mode", "all"}},
+		{"--name must be at most 200 characters", []string{"access", "label-set", "create", "--name", long, "--mode", "any"}},
+		{`--name must not be ".."`, []string{"access", "label-set", "create", "--name", "..", "--mode", "any"}},
+		{"required flag", []string{"access", "label", "create", "--name", "hr"}},
+		{"--name must hold no control character", []string{"access", "label", "create", "--name", "h\tr", "--set", "clearance"}},
+		{`--name must not be "."`, []string{"access", "label", "create", "--name", ".", "--set", "clearance"}},
+		{"--set must be UTF-8", []string{"access", "label", "create", "--name", "hr", "--set", "a\xff"}},
+		{"--size must be at least 1", []string{"access", "label", "list", "--size", "0"}},
+		{"--page must be at least 1", []string{"access", "label-set", "list", "--page", "0"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "subject", "label", "list", "nope"}},
+		{`<subject>: "nope" is not a UUID`, []string{"access", "subject", "label", "add", "nope", "hr"}},
+		{"<label> must not be empty", []string{"access", "subject", "label", "add", otherID, ""}},
+		{`<label> must not be ".."`, []string{"access", "subject", "label", "remove", otherID, ".."}},
+		{"2 arguments", []string{"access", "subject", "label", "remove", otherID}},
 	} {
 		t.Run(strings.Join(tc.args[:2], " ")+" "+tc.want, func(t *testing.T) {
 			s := serve(t, http.StatusOK, "application/json", `{}`)
@@ -326,6 +475,23 @@ func TestAPI_NoValidCallerSendsNothing(t *testing.T) {
 			{"document", "label", "list", otherID},
 			{"document", "label", "add", otherID, "hr"},
 			{"document", "label", "remove", otherID, "hr"},
+			{"access", "subject", "create", "--kind", "human"},
+			{"access", "subject", "list"},
+			{"access", "group", "create"},
+			{"access", "group", "list"},
+			{"access", "group", "member", "list", unitID},
+			{"access", "group", "member", "add", unitID, otherID},
+			{"access", "group", "member", "remove", unitID, otherID},
+			{"access", "grant", "add", otherID, "reader", "--resource", unitID},
+			{"access", "grant", "remove", otherID, "reader"},
+			{"access", "grant", "list"},
+			{"access", "label-set", "create", "--name", "clearance", "--mode", "all"},
+			{"access", "label-set", "list"},
+			{"access", "label", "create", "--name", "hr", "--set", "clearance"},
+			{"access", "label", "list"},
+			{"access", "subject", "label", "list", otherID},
+			{"access", "subject", "label", "add", otherID, "hr"},
+			{"access", "subject", "label", "remove", otherID, "hr"},
 		} {
 			t.Run(name+" "+strings.Join(command[:2], " "), func(t *testing.T) {
 				s := serve(t, http.StatusOK, "application/json", identity)
@@ -434,6 +600,56 @@ func TestAPI_ARefusalPrintsTheServicesReason(t *testing.T) {
 			[]string{"document", "label", "add", otherID, "hr"}, http.StatusBadRequest,
 			`{"status":400,"detail":"invalid command: label must be UTF-8 and hold no NUL character"}`,
 			"warden document label add: 400 Bad Request: invalid command: label must be UTF-8 and hold no NUL character\n",
+		},
+		"a caller who may not manage access": {
+			[]string{"access", "subject", "create", "--kind", "human"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access subject create: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a membership change from a caller who may not manage access": {
+			[]string{"access", "group", "member", "add", unitID, otherID}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access group member add: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a cycle": {
+			[]string{"access", "group", "member", "add", unitID, otherID}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the membership would make a group contain itself"}`,
+			"warden access group member add: 409 Conflict: the membership would make a group contain itself\n",
+		},
+		"an absent membership": {
+			[]string{"access", "group", "member", "remove", unitID, otherID}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the subject is not a member of the group"}`,
+			"warden access group member remove: 409 Conflict: the subject is not a member of the group\n",
+		},
+		"a label set from a caller who may not manage access": {
+			[]string{"access", "label-set", "create", "--name", "clearance", "--mode", "all"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access label-set create: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a label in a set that doesn't exist": {
+			[]string{"access", "label", "create", "--name", "hr", "--set", "clearance"}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the label set does not exist"}`,
+			"warden access label create: 409 Conflict: the label set does not exist\n",
+		},
+		"a label the subject already holds": {
+			[]string{"access", "subject", "label", "add", otherID, "hr"}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the subject already holds the label"}`,
+			"warden access subject label add: 409 Conflict: the subject already holds the label\n",
+		},
+		"a grant on a resource the caller may not manage": {
+			[]string{"access", "grant", "add", otherID, "reader", "--resource", unitID}, http.StatusNotFound,
+			`{"title":"Not Found","status":404}`,
+			"warden access grant add: 404 Not Found\n",
+		},
+		"a service-wide grant from a caller who may not manage access": {
+			[]string{"access", "grant", "remove", otherID, "reader"}, http.StatusForbidden,
+			`{"title":"Forbidden","status":403,"detail":"the caller may not manage access"}`,
+			"warden access grant remove: 403 Forbidden: the caller may not manage access\n",
+		},
+		"a duplicate grant": {
+			[]string{"access", "grant", "add", otherID, "reader", "--resource", unitID}, http.StatusConflict,
+			`{"title":"Conflict","status":409,"detail":"the subject already holds the grant"}`,
+			"warden access grant add: 409 Conflict: the subject already holds the grant\n",
 		},
 		"no detail": {
 			[]string{"unit", "get", unitID}, http.StatusNotFound,

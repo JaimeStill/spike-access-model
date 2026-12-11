@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"uuid"
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-web-sdk"
@@ -9,11 +10,16 @@ import (
 	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
+	"github.com/JaimeStill/spike-access-model/sdk/access"
+	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
+
+const manageCapability = "spike.access.manage"
 
 func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Unit = g.Define("unit", n.newUnit)
 	n.Document = g.Define("document", n.newDocument)
+	n.Management = g.Define("management", n.newManagement)
 }
 
 func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
@@ -22,6 +28,15 @@ func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
 
 func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
 	return document.New(s.Use(n.SQL), s.Use(n.Access)), nil
+}
+
+func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {
+	return access.NewManager(s.Use(n.Access), manageCapability), nil
+}
+
+func callerID(r *http.Request) (uuid.UUID, error) {
+	subject, err := caller.From(r.Context())
+	return subject.ID, err
 }
 
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
@@ -36,6 +51,16 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	reads.Cursor = true
 	api.Mount(unit.Routes(s.Use(n.Unit), reads, logger))
 	api.Mount(document.Routes(s.Use(n.Document), reads, logger))
+	management := accessweb.Routes{
+		Manager:  s.Use(n.Management),
+		Database: s.Use(n.SQL),
+		Caller:   callerID,
+		Limits:   reads,
+		Logger:   logger,
+	}
+	for _, g := range management.Groups() {
+		api.Mount(g)
+	}
 	return api
 }
 

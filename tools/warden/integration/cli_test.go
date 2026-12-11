@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -69,6 +70,33 @@ func TestCLI_NoCaller(t *testing.T) {
 	}
 	if want := "warden unit list: as: --as or WARDEN_AS: "; !strings.HasPrefix(res.Stderr, want) {
 		t.Errorf("stderr = %q, want it to start with %q", res.Stderr, want)
+	}
+	if res.Stdout != "" {
+		t.Errorf("stdout = %q, want empty", res.Stdout)
+	}
+}
+
+func TestCLI_AccessHelpListsEachNoun(t *testing.T) {
+	res := integration.Run(t, "access")
+
+	if res.Code != process.ExitUsage {
+		t.Errorf("code = %d, want %d; stderr = %q", res.Code, process.ExitUsage, res.Stderr)
+	}
+	for _, noun := range []string{"subject", "group", "grant", "label-set", "label"} {
+		if !regexp.MustCompile(`(?m)^\s+` + regexp.QuoteMeta(noun) + `\s{2,}\S`).MatchString(res.Stdout) {
+			t.Errorf("stdout = %q, want the access help listing the %s command", res.Stdout, noun)
+		}
+	}
+}
+
+func TestCLI_AnUnknownKindIsAUsageError(t *testing.T) {
+	res := integration.Run(t, "access", "subject", "create", "--kind", "person", "--as", "0198c5a0-0000-7000-8000-000000000001")
+
+	if res.Code != process.ExitUsage {
+		t.Errorf("code = %d, want %d", res.Code, process.ExitUsage)
+	}
+	if want := `--kind "person" is not human, machine, or group`; !strings.Contains(res.Stderr, want) {
+		t.Errorf("stderr = %q, want it to contain %q", res.Stderr, want)
 	}
 	if res.Stdout != "" {
 		t.Errorf("stdout = %q, want empty", res.Stdout)

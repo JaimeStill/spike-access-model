@@ -1,6 +1,7 @@
 package access_test
 
 import (
+	"database/sql/driver"
 	"errors"
 	"regexp"
 	"slices"
@@ -83,7 +84,7 @@ func TestStore_ClassifiesOnlyTheConstraintsItKnows(t *testing.T) {
 		"no constraint":      {engine, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pool, _ := sqltest.Open(t, sqltest.Response{Err: tc.err})
+			pool, _ := sqltest.Open(t, grantState(true, true, true, false), sqltest.Response{Err: tc.err})
 			tx, err := sqlate.Wrap(pool, sqltest.Dialect{}).Begin(t.Context(), nil)
 			if err != nil {
 				t.Fatalf("begin: %v", err)
@@ -98,6 +99,149 @@ func TestStore_ClassifiesOnlyTheConstraintsItKnows(t *testing.T) {
 				if got := errors.Is(err, refusal); got != (refusal == tc.want) {
 					t.Errorf("error = %v; is %q = %t", err, refusal, got)
 				}
+			}
+		})
+	}
+}
+
+func state(columns []string, values ...bool) sqltest.Response {
+	row := make([]driver.Value, len(values))
+	for i, v := range values {
+		row[i] = v
+	}
+	return sqltest.Response{Columns: columns, Rows: [][]driver.Value{row}}
+}
+
+func grantState(subject, role, resource, granted bool) sqltest.Response {
+	return state([]string{"subject_known", "role_known", "resource_known", "granted"}, subject, role, resource, granted)
+}
+
+func membershipState(group, member, joined bool) sqltest.Response {
+	return state([]string{"group_known", "member_known", "joined"}, group, member, joined)
+}
+
+func subjectLabelState(subject, label, held bool) sqltest.Response {
+	return state([]string{"subject_known", "label_known", "held"}, subject, label, held)
+}
+
+var unlocked = sqltest.Response{}
+
+func TestStore_ARefusalItsCheckFindsWritesNothing(t *testing.T) {
+	store := access.New(sqltest.Dialect{}, access.Recursive)
+	grant := access.Grant{SubjectID: uuid.New(), Role: "reader"}
+	membership := access.Membership{GroupID: uuid.New(), MemberID: uuid.New()}
+	label := access.SubjectLabel{SubjectID: uuid.New(), Label: "hr"}
+	for name, tc := range map[string]struct {
+		change    func(*sqlate.Tx) error
+		responses []sqltest.Response
+		want      error
+	}{
+		"a grant to a subject that doesn't exist": {func(tx *sqlate.Tx) error { return store.AddGrant(t.Context(), tx, grant) },
+			[]sqltest.Response{grantState(false, false, false, false)}, access.ErrSubjectMissing},
+		"a grant of a role that doesn't exist": {func(tx *sqlate.Tx) error { return store.AddGrant(t.Context(), tx, grant) },
+			[]sqltest.Response{grantState(true, false, false, false)}, access.ErrRoleMissing},
+		"a grant on a resource that doesn't exist": {func(tx *sqlate.Tx) error { return store.AddGrant(t.Context(), tx, grant) },
+			[]sqltest.Response{grantState(true, true, false, false)}, access.ErrResourceMissing},
+		"a grant the subject holds": {func(tx *sqlate.Tx) error { return store.AddGrant(t.Context(), tx, grant) },
+			[]sqltest.Response{grantState(true, true, true, true)}, access.ErrGrantExists},
+		"the removal of a grant the subject doesn't hold": {func(tx *sqlate.Tx) error { return store.RemoveGrant(t.Context(), tx, grant) },
+			[]sqltest.Response{grantState(true, true, true, false)}, access.ErrGrantMissing},
+		"a membership in what isn't a group": {func(tx *sqlate.Tx) error { return store.AddMembership(t.Context(), tx, membership) },
+			[]sqltest.Response{unlocked, membershipState(false, true, false)}, access.ErrGroupRefused},
+		"a membership of a member that doesn't exist": {func(tx *sqlate.Tx) error { return store.AddMembership(t.Context(), tx, membership) },
+			[]sqltest.Response{unlocked, membershipState(true, false, false)}, access.ErrSubjectMissing},
+		"a membership the group has": {func(tx *sqlate.Tx) error { return store.AddMembership(t.Context(), tx, membership) },
+			[]sqltest.Response{unlocked, membershipState(true, true, true)}, access.ErrMembershipExists},
+		"a membership that closes a cycle": {func(tx *sqlate.Tx) error { return store.AddMembership(t.Context(), tx, membership) },
+			[]sqltest.Response{unlocked, membershipState(true, true, false), state([]string{"exists"}, true)}, access.ErrCycleRefused},
+		"the removal of a membership the group doesn't have": {func(tx *sqlate.Tx) error { return store.RemoveMembership(t.Context(), tx, membership) },
+			[]sqltest.Response{unlocked, membershipState(true, true, false)}, access.ErrMembershipMissing},
+		"the removal of a label the subject doesn't hold": {func(tx *sqlate.Tx) error { return store.RemoveSubjectLabel(t.Context(), tx, label) },
+			[]sqltest.Response{subjectLabelState(true, true, false)}, access.ErrSubjectLabelMissing},
+		"a subject of an unknown kind": {func(tx *sqlate.Tx) error {
+			return store.AddSubject(t.Context(), tx, access.Subject{ID: uuid.New(), Kind: "robot"})
+		}, nil, access.ErrKindRefused},
+		"a grant on the service resource": {func(tx *sqlate.Tx) error {
+			return store.AddGrant(t.Context(), tx, access.Grant{SubjectID: uuid.New(), Role: "reader", ResourceID: new(uuid.MustParse(access.ServiceResource))})
+		}, nil, access.ErrTargetRefused},
+		"a label set of a blank name": {func(tx *sqlate.Tx) error {
+			return store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: " \t", Mode: access.All})
+		}, nil, access.ErrNameRefused},
+		"a label set of a name of two dots, with no mode": {func(tx *sqlate.Tx) error {
+			return store.AddLabelSet(t.Context(), tx, access.LabelSet{Name: ".."})
+		}, nil, access.ErrNameRefused},
+		"a label of a name over 200 characters": {func(tx *sqlate.Tx) error {
+			return store.AddLabel(t.Context(), tx, access.Label{Name: strings.Repeat("\u00e9", 201), Set: "clearance"})
+		}, nil, access.ErrNameRefused},
+		"a label in a set whose name holds a control character": {func(tx *sqlate.Tx) error {
+			return store.AddLabel(t.Context(), tx, access.Label{Name: "hr", Set: "clear\x00ance"})
+		}, nil, access.ErrNameRefused},
+		"a subject's label whose name isn't UTF-8": {func(tx *sqlate.Tx) error {
+			return store.AddSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "h\xffr"})
+		}, nil, access.ErrNameRefused},
+		"the removal of a subject's label of a name of one dot": {func(tx *sqlate.Tx) error {
+			return store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "."})
+		}, nil, access.ErrNameRefused},
+		"the removal of a subject's label whose name holds U+FFFD": {func(tx *sqlate.Tx) error {
+			return store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "h\ufffdr"})
+		}, nil, access.ErrNameRefused},
+		"a label on the service resource": {func(tx *sqlate.Tx) error {
+			return store.AddResourceLabel(t.Context(), tx, access.ResourceLabel{ResourceID: uuid.MustParse(access.ServiceResource), Label: "hr"})
+		}, nil, access.ErrTargetRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, rec := sqltest.Open(t, tc.responses...)
+			tx, err := sqlate.Wrap(pool, sqltest.Dialect{}).Begin(t.Context(), nil)
+			if err != nil {
+				t.Fatalf("begin: %v", err)
+			}
+			defer func() { _ = tx.Rollback() }()
+
+			if err := tc.change(tx); !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+			if n := rec.Pending(); n != 0 {
+				t.Errorf("%d scripted responses left unread", n)
+			}
+			for _, text := range rec.SQL(sqltest.OpExec) {
+				if strings.Contains(text, "INSERT") || strings.Contains(text, "DELETE") {
+					t.Errorf("wrote %q", text)
+				}
+			}
+		})
+	}
+}
+
+func TestStore_ARemovalAnotherTransactionMadeFirstIsRefused(t *testing.T) {
+	store := access.New(sqltest.Dialect{}, access.Recursive)
+	for name, tc := range map[string]struct {
+		change    func(*sqlate.Tx) error
+		responses []sqltest.Response
+		want      error
+	}{
+		"a grant": {func(tx *sqlate.Tx) error {
+			return store.RemoveGrant(t.Context(), tx, access.Grant{SubjectID: uuid.New(), Role: "reader"})
+		}, []sqltest.Response{grantState(true, true, true, true), {}}, access.ErrGrantMissing},
+		"a membership": {func(tx *sqlate.Tx) error {
+			return store.RemoveMembership(t.Context(), tx, access.Membership{GroupID: uuid.New(), MemberID: uuid.New()})
+		}, []sqltest.Response{unlocked, membershipState(true, true, true), {}}, access.ErrMembershipMissing},
+		"a subject's label": {func(tx *sqlate.Tx) error {
+			return store.RemoveSubjectLabel(t.Context(), tx, access.SubjectLabel{SubjectID: uuid.New(), Label: "hr"})
+		}, []sqltest.Response{subjectLabelState(true, true, true), {}}, access.ErrSubjectLabelMissing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, rec := sqltest.Open(t, tc.responses...)
+			tx, err := sqlate.Wrap(pool, sqltest.Dialect{}).Begin(t.Context(), nil)
+			if err != nil {
+				t.Fatalf("begin: %v", err)
+			}
+			defer func() { _ = tx.Rollback() }()
+
+			if err := tc.change(tx); !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+			if n := rec.Pending(); n != 0 {
+				t.Errorf("%d scripted responses left unread", n)
 			}
 		})
 	}
