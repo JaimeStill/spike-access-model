@@ -127,13 +127,6 @@ func addedBy(t *testing.T, db *pgtest.Database, change func()) map[string][]stri
 	return added
 }
 
-func without(rows, other []string) []string {
-	return slices.DeleteFunc(slices.Clone(rows), func(row string) bool {
-		_, found := slices.BinarySearch(other, row)
-		return found
-	})
-}
-
 func TestDataset_TheBulkCopyAddsWhatTheProductionFunctionsAdd(t *testing.T) {
 	d := dataset.Generate(dataset.Seed, dataset.Docs2K)
 	bulk, single := migratedByTheService(t), migratedByTheService(t)

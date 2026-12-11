@@ -86,8 +86,6 @@ func (o *organization) id(t *testing.T, name string) string {
 	return id
 }
 
-func as(id string) webtest.Header { return webtest.Header{Name: asCaller.Name, Value: id} }
-
 func (o *organization) caller(t *testing.T, kind access.Kind, grants ...held) webtest.Header {
 	t.Helper()
 	subject := access.Subject{ID: uuid.New(), Kind: kind}

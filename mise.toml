@@ -51,3 +51,7 @@ description = "Run the service as serve does, against dataset_100k or dataset_1m
 usage = 'arg "<size>" help="The size db:load loaded" { choices "100k" "1m" }'
 env = { APP_ENV = "", APP_ADMIN_SEED = "", APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}", APP_NATS_URL = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', default='4244') }}" }
 run = 'APP_DATABASE_NAME="dataset_${usage_size?}" go run ./cmd/server'
+
+[tasks."integration:standing"]
+description = "Prove every named reader's lists over dataset_100k and dataset_1m, as db:load left them on the development PostgreSQL on POSTGRES_PORT (default 5444), against the built service and NATS on NATS_PORT (default 4244), reporting each page's time; reads the databases and leaves them and the containers up"
+run = "scripts/integration-standing.sh"

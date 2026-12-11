@@ -18,15 +18,6 @@ import (
 
 const unknownID = "00000000-0000-7000-8000-000000000001"
 
-var asCaller = webtest.Header{Name: "Dev-Subject", Value: "00000000-0000-7000-8000-0000000000aa"}
-
-type unit struct {
-	ID       string  `json:"id"`
-	ParentID *string `json:"parent_id"`
-	Name     string  `json:"name"`
-	Version  int64   `json:"version"`
-}
-
 func createUnit(t *testing.T, c *webtest.Client, parent any, name string) string {
 	t.Helper()
 	r := c.Post(t, "/api/units", map[string]any{"parent_id": parent, "name": name}, asCaller)

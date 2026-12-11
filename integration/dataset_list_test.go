@@ -3,16 +3,10 @@
 package integration_test
 
 import (
-	"fmt"
-	"maps"
-	"net/http"
 	"net/url"
-	"strings"
 	"testing"
-	"time"
 	"uuid"
 
-	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/spike-access-model/dataset"
@@ -22,38 +16,6 @@ import (
 )
 
 const maxPageSize = 100
-
-type datedUnit struct {
-	unit
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-func sameUnit(got datedUnit, want dataset.Unit) bool {
-	sameParent := got.ParentID == nil && want.ParentID == nil ||
-		got.ParentID != nil && want.ParentID != nil && *got.ParentID == want.ParentID.String()
-	return got.ID == want.ID.String() && sameParent && got.Name == want.Name && got.Version == 1 &&
-		got.CreatedAt.Equal(want.CreatedAt) && got.UpdatedAt.Equal(want.UpdatedAt)
-}
-
-func sameDocument(got document, want dataset.Document) bool {
-	return got.ID == want.ID.String() && got.UnitID == want.UnitID.String() && got.Title == want.Title && got.Version == 1 &&
-		got.CreatedAt.Equal(want.CreatedAt) && got.UpdatedAt.Equal(want.UpdatedAt)
-}
-
-type order struct {
-	sort      string
-	continues bool
-}
-
-func (o order) sorts() []evaluator.Sort {
-	var sorts []evaluator.Sort
-	for field := range strings.SplitSeq(o.sort, ",") {
-		name, descending := strings.CutPrefix(field, "-")
-		sorts = append(sorts, evaluator.Sort{Field: name, Descending: descending})
-	}
-	return sorts
-}
 
 var (
 	unitOrders = []order{
@@ -93,55 +55,14 @@ var (
 	titlePatterns = []string{"budget%", "%report_", `%pl_n\1%`}
 )
 
-type listing[Got, Want any] struct {
-	path      string
-	continues bool
-	want      evaluator.List[Want]
-	same      func(Got, Want) bool
-}
-
-func (l listing[Got, Want]) assertMatches(t *testing.T, c *webtest.Client, caller webtest.Header) {
+func (l listing[Got, Want]) assertMatches(t *testing.T, c getter, caller webtest.Header) {
 	t.Helper()
-	pages := max(1, (len(l.want)+maxPageSize-1)/maxPageSize)
-	assertPage := func(position string, number int) string {
-		t.Helper()
-		target := fmt.Sprintf("%s&size=%d&%s", l.path, maxPageSize, position)
-		p := webtest.Decode[web.Page[Got]](t, c.Get(t, target, caller), http.StatusOK)
-		want, more := l.want.Page(number, maxPageSize), number < pages
-		if p.Total == nil {
-			t.Fatalf("%s: page %d has no total", target, number)
-		}
-		if *p.Total != len(l.want) || len(p.Items) != len(want) || p.More != more || (p.Next != "") != (more && l.continues) {
-			t.Errorf("%s: page %d has %d rows, total %d, more %t, next %q; want %d rows, total %d, more %t, a next cursor: %t",
-				target, number, len(p.Items), *p.Total, p.More, p.Next, len(want), len(l.want), more, more && l.continues)
-		}
-		for i := range min(len(p.Items), len(want)) {
-			if !l.same(p.Items[i], *want[i]) {
-				t.Errorf("%s: page %d, row %d = %+v, want %+v", target, number, i+1, p.Items[i], *want[i])
-				break
-			}
-		}
-		return p.Next
+	for number := 1; number <= l.pages(maxPageSize); number++ {
+		l.page(t, c, caller, byNumber(number, maxPageSize))
 	}
-	for number := 1; number <= pages; number++ {
-		assertPage(fmt.Sprintf("page=%d", number), number)
+	if l.continues {
+		l.walk(t, c, caller, maxPageSize)
 	}
-	if !l.continues {
-		return
-	}
-	cursor := ""
-	for number := 1; number <= pages; number++ {
-		cursor = assertPage("cursor="+url.QueryEscape(cursor), number)
-		if cursor == "" && number < pages {
-			t.Fatalf("%s: page %d of %d has no cursor to the next", l.path, number, pages)
-		}
-	}
-}
-
-func listQuery(o order, filters url.Values) string {
-	values := url.Values{"sort": {o.sort}}
-	maps.Copy(values, filters)
-	return "?" + values.Encode()
 }
 
 func unitListings(t *testing.T, e *evaluator.Evaluator, subject uuid.UUID) []listing[datedUnit, dataset.Unit] {

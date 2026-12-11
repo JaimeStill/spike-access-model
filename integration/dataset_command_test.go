@@ -76,9 +76,7 @@ func wantComplete(t *testing.T, server, db *pgtest.Database) {
 			t.Errorf("%s holds %d rows, want the dataset's %d", table, got, want)
 		}
 	}
-	if stale := texts(t, db, "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND reltuples < 0"); len(stale) > 0 {
-		t.Errorf("tables never analyzed = %v, want none", stale)
-	}
+	wantAnalyzed(t, db)
 }
 
 func TestDatasetCommand_ARerunReplacesItsDatabaseAndTouchesNoOther(t *testing.T) {

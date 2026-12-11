@@ -32,27 +32,6 @@ func stop(t *testing.T, s *integration.Service) {
 	}
 }
 
-func texts(t *testing.T, db *pgtest.Database, query string) []string {
-	t.Helper()
-	rows, err := db.Pool.Query(query)
-	if err != nil {
-		t.Fatalf("%s: %v", query, err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-		out = append(out, text)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("%s: %v", query, err)
-	}
-	return out
-}
-
 func stored(t *testing.T, db *pgtest.Database, columns string) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}

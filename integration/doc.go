@@ -27,7 +27,12 @@
 //     reaches a database the command names.
 //   - [HoldAt] makes a [Gate], a relay to the PostgreSQL server that stops a
 //     load at a chosen message.
+//   - [Serve] runs the service without the race detector as a [Server], whose
+//     requests may each take [PageTimeout], and [Loaded] reaches a database a
+//     load left on the server [StandingEnv] names.
 //
-// The harness is untagged, so the check's build compiles it; the suite files
-// have the integration tag.
+// The harness is untagged, so the check's build compiles it. The suite files
+// have the integration tag, and the files of a second suite have the standing
+// tag: it proves the lists over the two full-size databases, which it reads
+// and leaves as they were. A file both suites use has either tag.
 package integration
