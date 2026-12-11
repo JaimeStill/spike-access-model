@@ -12,6 +12,9 @@
 //   - [Routes]: the route groups' inputs, whose [Routes.Groups] builds
 //     them.
 //   - [Recorder]: the recorder the groups emit through.
+//   - [Kinds], built by [DefineKinds]: the management commands' event
+//     kinds under one prefix, which the groups raise and a service's seed
+//     raises for the rows it adds.
 //   - [CreateSubject]: the subject create's body.
 //   - [Subject]: a subject as the routes present it, in the subject list,
 //     a group's member list, and the create's event.

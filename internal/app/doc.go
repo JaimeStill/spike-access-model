@@ -37,34 +37,32 @@
 // # The layers
 //
 // The infrastructure layer holds the lifecycle config, the logger, the
-// broker, and three nodes for the database. The broker is go-messaging's
-// NATS JetStream provider, which owns the stream SPIKE under the prefix
-// spike; it is ready while its connection is up, so a NATS server the
-// service can't reach leaves it not ready, and one unreachable at start
-// stops the start. The database node is the PostgreSQL pool. The sql
-// node is the data package's session over that pool and the pattern catalog,
-// sdk/access's patterns included. The access node is sdk/access's store,
-// through which the domains add their resources. Both take the form the
-// configuration's access block names, so the scope pattern and the store
-// follow nested groups the same way. infrastructure.go is the
-// service's only file that imports a PostgreSQL provider for the pool and
-// the dialect; admin.go and reactors.go import go-messaging's PostgreSQL
-// statements and migrations. The database is schema-bound: a move to
-// another engine changes those files, the migrations, and each statement
-// whose header declares it native.
+// broker, and three nodes for the database. The broker is go-messaging's NATS
+// JetStream provider, which owns the stream SPIKE under the prefix spike; it
+// is ready while its connection is up, so a NATS server the service can't
+// reach leaves it not ready, and one unreachable at start stops the start.
+// The database node is the PostgreSQL pool. The sql node is the data
+// package's session over that pool and the pattern catalog, sdk/access's
+// patterns included. The access node is sdk/access's store, through which the
+// domains add their resources. Both take the form the configuration's access
+// block names, so the scope pattern and the store follow nested groups the
+// same way. infrastructure.go is the service's only file that imports a
+// PostgreSQL provider for the pool and the dialect; admin.go and reactors.go
+// import go-messaging's PostgreSQL statements and migrations. The database is
+// schema-bound: a move to another engine changes those files, the migrations,
+// and each statement whose header declares it native.
 //
-// The domain layer has one node for each package under domain/, each
-// emitting its commands' events through the messaging runtime's recorder,
-// and the management node, sdk/access's Manager. The /api group needs one caller on
+// The domain layer has one node for each package under domain/, each emitting
+// its commands' events through the messaging runtime's recorder, and the
+// management node, sdk/access's Manager. The /api group needs one caller on
 // every request, through the caller package's middleware, which hands the
 // caller to the handlers and also wraps the group's 404 and 405 answers: a
 // request no route matches reaches no group middleware. The probes sit
 // outside the group and need no caller. The management routes emit their
-// commands' events through the same recorder, under the event prefix
-// followed by .access. Beside the domains and the
-// management routes, the group mounts the events package's follow route,
-// over the broker's history, authorized by the management node; it sits
-// under no timeout, which would end its stream.
+// commands' events through the same recorder, under the event prefix followed
+// by .access. Beside the domains and the management routes, the group mounts
+// the events package's follow route, over the broker's history, authorized by
+// the management node; it sits under no timeout, which would end its stream.
 //
 // The administrative layer holds the schema, go-database's admin service
 // over the pool. Its Start applies the pending migrations, go-messaging's
@@ -80,9 +78,10 @@
 // /admin route.
 //
 // The reactors layer holds the messaging runtime, built over the broker and
-// go-messaging's PostgreSQL statements, whose recorder the reset, the
-// seed, the domains' commands, and the management commands emit through, and the relay, which publishes each committed outbox row, oldest
-// first, to the broker.
+// go-messaging's PostgreSQL statements, whose recorder the reset, the seed,
+// the domains' commands, and the management commands emit through, and the
+// relay, which publishes each committed outbox row, oldest first, to the
+// broker.
 //
 // The middleware stack runs RequestID ahead of RequestLogger, so a request's
 // record holds its ID, and Recoverer inside both, so a handler's panic is
