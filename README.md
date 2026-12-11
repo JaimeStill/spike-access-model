@@ -261,4 +261,4 @@ mise run integration
 
 The check builds, lints, and tests the code, and needs no database or NATS. The integration task
 needs Docker: it tests the built commands on a throwaway PostgreSQL and NATS, which it always
-removes. The spike has no CI, so run both.
+removes. With no CI, run both and the [full-size proof](docs/expected-lists.md).

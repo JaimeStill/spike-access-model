@@ -24,7 +24,7 @@ const (
 	DatabasePrefix = "access"
 
 	// NATSEnv names the environment variable that holds the URL of the NATS
-	// server every service the suite runs connects to. The integration task
+	// server every service either suite runs connects to. Each suite's task
 	// sets it.
 	NATSEnv = "ACCESS_INTEGRATION_NATS"
 )
@@ -109,7 +109,7 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	host, port, _ := net.SplitHostPort(addr)
 	nats := os.Getenv(NATSEnv)
 	if nats == "" {
-		t.Fatalf("%s is not set: run the suite through mise run integration", NATSEnv)
+		t.Fatalf("%s is not set: run the suite through its mise task", NATSEnv)
 	}
 	env := []string{
 		"APP_ENV=",
