@@ -1,8 +1,8 @@
 # goal · experiment.auth.spike-access-model
 
-- **State:** building
-- **Task:** sharing
-- **Branch:** sharing
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -12,141 +12,11 @@
 4. [x] labels
 5. [x] management
 6. [x] events
-7. [ ] sharing
+7. [x] sharing
 8. [ ] dataset
 9. [ ] measurement
 10. [ ] spicedb
 11. [ ] answer
-
-## Task brief · experiment.auth.spike-access-model · sharing
-
-**Problem**
-
-Evidence item 6 asks whether share and revoke are authorized and take effect on the next read.
-Today only an administrator grants on one document, through management routes that give any role.
-The strategy defers a relationship store until sharing one object with a named individual outside
-their unit is needed; the spike shows SQL handles it.
-
-Access to resources (documents here) differs from access to a service's domain layers (which
-queries and commands a subject may run; units here). Sharing reaches resources only; unit grants
-stay with management. `answer` reports the distinction.
-
-**Behaviors**
-
-1. A new capability, `spike.document.share`, is held by `editor` and `operator` and by no other
-   role. `editor` still doesn't hold `spike.document.label`.
-2. A caller who holds `share` on a document can give a named subject (a person, a machine or a
-   group) the role `reader` or `editor` on that document. The answer is 204. The grantee can read
-   the document from its next request.
-3. A caller who holds `share` on a document can revoke a `reader` or `editor` grant on that
-   document, whoever made the grant. The answer is 204. From its next request the grantee no
-   longer reaches the document through that grant. Access through a unit grant or a group grant
-   stays in place.
-4. A caller without `share` on the document gets 404 and nothing is written, whatever the role,
-   subject or grant. That includes a caller who can read the document. A missing document gets
-   the same 404, and so does an ID that names a unit.
-5. A caller who may share and names a role other than `reader` or `editor` gets 403 on share and
-   on revoke, and nothing is written. That includes a role that doesn't exist.
-6. A caller who may share gets 409 for an unknown subject, for a grant the subject already holds
-   on the document (share), and for a grant it doesn't hold there (revoke). Each check runs
-   before anything is written, and none of them is a silent no-op.
-7. Sharing reaches documents only. Unit grants, and grants of any other role, stay with the
-   management routes, which don't change.
-8. A share doesn't lift labels. A grantee who doesn't pass a document's label sets still can't
-   reach the document after the share, in lists, totals, reads or commands.
-9. A share to a subject outside the document's unit works. For example, Alice (`editor` on
-   Engineering) shares Roadmap with Hana (`labeler` on Finance). That is the case the strategy
-   names as the trigger for a relationship store.
-10. A share emits one `spike.access.grant.added` event and a revoke emits one
-    `spike.access.grant.removed`, each in the command's transaction. As on the management routes,
-    the event's subject is the grantee, its data is the grant, and its `caller` extension is the
-    sharer. A refused, invalid or conflicting command emits nothing.
-11. sdk/access's Manager gains `Share` and `Revoke`. They work on any resource and are authorized
-    by a share capability and a set of shareable roles, both of which the service passes in.
-    sdk/access names no capability, role, unit or document. sdk/accessweb's boundary declares
-    both, so `spicedb` replaces them with the other grant writes.
-12. `warden document share add|remove <id> <subject> <role>` runs each route and prints one line
-    on success, and refusals use warden's refusal output.
-
-**Test seams**
-
-- sdk/access's Manager `Share` and `Revoke`, run against a database. The tests check:
-  - the order of the checks: refused, then a role outside the set, then the conflicts
-  - that a refusal leaves the transaction usable
-  - that both commands work on any resource
-- The service's share routes, through the integration suite and warden. In each test the grantee
-  has no other path to the document. Event tests match only on IDs the test created, in the
-  shared stream `SPIKE`.
-
-**Slices**
-
-1. **Share and revoke in sdk/access.**
-   - The Manager takes the share capability and the shareable roles from the service.
-   - `Share` checks the capability on the resource through the scope and refuses with the existing
-     refusal error. It then refuses a role outside the set with a new error of its own. Last, it
-     reports `Store.AddGrant`'s conflicts.
-   - `Revoke` makes the same checks in the same order, then reports `Store.RemoveGrant`'s
-     conflicts.
-   - sdk/accessweb's boundary declares both commands, and its package docs list them.
-   - The service is wired to pass in `spike.document.share` and the roles `reader` and `editor`.
-   - The tests use sdk/access's own fixtures.
-   - Demo: the sdk/access tests pass, and the check passes.
-2. **The document share routes.**
-   - A service migration gives `spike.document.share` to `editor` and `operator`.
-   - The document package serves `PUT` and `DELETE /api/documents/{id}/shares/{subject}/{role}`.
-     Each route first confirms the ID is a document the caller may share, and answers 404 if not.
-     Then it runs `Share` or `Revoke` and raises the grant event, in one transaction.
-   - Status mapping: the refusal error gives 404, the new role error gives 403, and the conflicts
-     give 409.
-   - warden gains the share commands.
-   - Integration tests cover behaviors 2 to 10:
-     - a share, after which the grantee's next read succeeds
-     - a revoke, after which the grantee's next read gets 404
-     - 404 for a reader who isn't a sharer, for a unit ID, and for a missing document
-     - 403 for `labeler`, `operator`, `administrator`, and an unknown role
-     - each 409 case
-     - the cross-unit share of Roadmap with Hana
-     - Payroll shared with a grantee who lacks `hr` and `finance`, which stays hidden
-     - a revoke that leaves a grantee's unit or group path in place
-     - one event per share and per revoke, and none for a refused or conflicting command
-   - warden's integration tests cover both commands.
-   - Demo: warden shares Roadmap with Hana, Hana reads it, warden revokes the share, and Hana gets
-     404.
-3. **The evidence page.**
-   - A sharing page under the docs, in the pattern of the existing evidence pages, with these
-     sections: Result, the routes, "What a refused caller gets", "The tests that prove it", and
-     "What warden shows".
-   - Its Limits section says three things:
-     - a document has no share list
-     - a revoke leaves unit and group paths in place
-     - nothing records who made a grant except the event's `caller`
-   - The page states the difference between access to resources and access to a service's domain
-     layers.
-   - Evidence item 6 in the context README links to the page, and the capability map gains a
-     **sharing** entry. This is the editor's work.
-   - Demo: the check passes, including the context and reference lints.
-
-**Out of scope**
-
-- Sharing a unit, or any resource other than a document.
-- A list of a document's grants for the people who may share it.
-- A column recording where a grant came from or who made it.
-- Giving any role other than `reader` or `editor` through sharing.
-- New event kinds.
-- Changes to the management routes.
-- How the `spicedb` version implements share and revoke.
-
-**Door**
-
-Two-way. The service migration adds rows to a spike database that `mise run db:reset` rebuilds.
-The new Manager methods and boundary entries live in unreleased spike packages. Nothing is tagged
-or published.
-
-## Progress
-
-slices 3/3 committed · standards ✓ · spec ✓ (no gaps) · editor ✓
-- slice 1: Share and Revoke take subject, role, and resource, not a `Grant`, so a nil resource can't give a service-wide grant; `NewManager` panics on an empty share capability or shareable set.
-- slice 2: the route's document check applies the scope with share, as the scope check requires of every domain statement, so share runs the scope twice; the Payroll test adds a Finance `editor` grant, since no demo caller can share Payroll; sdk/accessweb exports `RaiseGrant`, which the management routes use too.
 
 ## Decisions
 
