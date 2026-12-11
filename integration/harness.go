@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ const (
 	DatabasePrefix = "access"
 
 	// NATSEnv names the environment variable that holds the URL of the NATS
-	// server every service the suite runs connects to. The integration task
+	// server every service either suite runs connects to. Each suite's task
 	// sets it.
 	NATSEnv = "ACCESS_INTEGRATION_NATS"
 )
@@ -105,15 +106,10 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	if db == nil {
 		db = Database(t)
 	}
-	dsn, err := url.Parse(db.DSN)
-	if err != nil {
-		t.Fatalf("parse the database's DSN: %v", err)
-	}
-	password, _ := dsn.User.Password()
 	host, port, _ := net.SplitHostPort(addr)
 	nats := os.Getenv(NATSEnv)
 	if nats == "" {
-		t.Fatalf("%s is not set: run the suite through mise run integration", NATSEnv)
+		t.Fatalf("%s is not set: run the suite through its mise task", NATSEnv)
 	}
 	env := []string{
 		"APP_ENV=",
@@ -123,14 +119,25 @@ func environment(t testing.TB, opts Options, addr string) []string {
 		"APP_LOG_FORMAT=text",
 		"APP_SERVER_HOST=" + host,
 		"APP_SERVER_PORT=" + port,
+		"APP_NATS_URL=" + nats,
+	}
+	return slices.Concat(env, databaseEnvironment(t, db.DSN), opts.Env)
+}
+
+func databaseEnvironment(t testing.TB, databaseDSN string) []string {
+	t.Helper()
+	dsn, err := url.Parse(databaseDSN)
+	if err != nil {
+		t.Fatalf("parse the database's DSN: %v", err)
+	}
+	password, _ := dsn.User.Password()
+	return []string{
 		"APP_DATABASE_HOST=" + dsn.Hostname(),
 		"APP_DATABASE_PORT=" + dsn.Port(),
 		"APP_DATABASE_NAME=" + strings.TrimPrefix(dsn.Path, "/"),
 		"APP_DATABASE_USER=" + dsn.User.Username(),
 		"APP_DATABASE_PASSWORD=" + password,
-		"APP_NATS_URL=" + nats,
 	}
-	return append(env, opts.Env...)
 }
 
 // URL is the service's base URL.

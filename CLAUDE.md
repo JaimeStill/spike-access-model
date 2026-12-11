@@ -8,7 +8,9 @@ its goals live in the standards-lab coordinator's roadmap. Start from `context/R
 - **Check:** `mise run check` runs the Go gates (build, vet, gofmt, fix, tidy, test, lint) in each
   module `mise.toml`'s `GO_MODULES` lists, then sqlint, lint-context, and lint-references. It needs
   no PostgreSQL or running service. `mise run integration` runs the built binaries, as `README.md`
-  says.
-- **Run:** `README.md` starts the database and the service and drives them with `warden`.
+  says. `mise run integration:standing` proves the generated data's lists at full size, as
+  `docs/expected-lists.md` says.
+- **Run:** `README.md` starts the database and the service, drives them with `warden`, and loads and
+  serves the generated data (`mise run db:load`, `mise run serve:dataset`).
 - **Currency:** `mise run currency` reports every `mise.toml` pin, and each module's go directive,
   direct requirements, and Go tools, and the PostgreSQL image, behind their latest.

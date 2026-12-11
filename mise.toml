@@ -40,3 +40,18 @@ run = "docker compose down -v"
 description = "Run the service on 127.0.0.1:8085 against the development PostgreSQL on POSTGRES_PORT (default 5444) and NATS on NATS_PORT (default 4244), with the password in secrets.json, which is copied from secrets.example.json"
 env = { APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}", APP_NATS_URL = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', default='4244') }}" }
 run = "go run ./cmd/server"
+
+[tasks."db:load"]
+description = "Load one size of the generated data, 100k or 1m, into the database dataset_100k or dataset_1m on the development PostgreSQL on POSTGRES_PORT (default 5444), replacing that database alone"
+env = { APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}" }
+run = "go run ./cmd/dataset"
+
+[tasks."serve:dataset"]
+description = "Run the service as serve does, against dataset_100k or dataset_1m and on the base configuration alone, so it adds no demo rows"
+usage = 'arg "<size>" help="The size db:load loaded" { choices "100k" "1m" }'
+env = { APP_ENV = "", APP_ADMIN_SEED = "", APP_DATABASE_PORT = "{{ get_env(name='POSTGRES_PORT', default='5444') }}", APP_NATS_URL = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', default='4244') }}" }
+run = 'APP_DATABASE_NAME="dataset_${usage_size?}" go run ./cmd/server'
+
+[tasks."integration:standing"]
+description = "Prove every named reader's lists, and those of one person who holds part of an all label set, over dataset_100k and dataset_1m, as db:load left them on the development PostgreSQL on POSTGRES_PORT (default 5444), against the built service and NATS on NATS_PORT (default 4244), reporting each page's time; reads the databases and leaves them and the containers up"
+run = "scripts/integration-standing.sh"

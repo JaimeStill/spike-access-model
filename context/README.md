@@ -38,7 +38,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    [Access-change events](../docs/access-events.md).
 6. Share and revoke are authorized, and take effect on the next read:
    [Sharing](../docs/sharing.md).
-7. Every page and total matches an expected result computed independently of the SQL.
+7. Every page and total matches an expected result computed independently of the SQL:
+   [Every list matches](../docs/expected-lists.md).
 8. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
 9. SpiceDB makes the same decisions on the same data, with the cost of its checks, lists, and totals.
 10. The recommendation: go-auth's grant schema and scope predicate, and whether per-document
@@ -71,8 +72,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   in PostgreSQL and authorizes every API route with the `sdk/access` predicate
 - **warden** (built): the CLI with one command per route of the service's API, its own module at
   [`tools/warden`](../tools/warden/)
-- **dataset** (planned): the generated data at both sizes, and the expected results computed
-  independently of the SQL
+- **dataset** (built): the generated data at 100,000 and 1 million documents, in
+  [`dataset`](../dataset/), with the evaluator that computes the expected lists without SQL, the
+  loader, and the command behind `mise run db:load`, [`cmd/dataset`](../cmd/dataset/):
+  [Every list matches](../docs/expected-lists.md)
 - **measurement** (planned): latency and query plans by kind of reader
 - **spicedb** (planned): the SpiceDB version, the only store of grants, memberships, and labels,
   loaded from the same generated data

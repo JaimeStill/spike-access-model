@@ -22,15 +22,13 @@ cp secrets.example.json secrets.json
 mise run serve
 ```
 
-`mise run serve` uses the local configuration, whose `admin.seed` setting adds the `demo` data at
-every start: the units, documents, people, machines, groups, memberships, grants, label sets, and
-labels in `data/seeds/demo.json`. Rows that already exist stay unchanged.
+`mise run serve` uses the local configuration, whose `admin.seed` setting adds the `demo` data in
+`data/seeds/demo.json` at every start. Rows that already exist stay unchanged.
 
 The `access.form` setting chooses how the service follows groups nested in groups: `recursive`, the
 default, walks the memberships with a recursive query, and `closure` reads a table of groups within
-groups. `APP_ACCESS_FORM` overrides it, as in `APP_ACCESS_FORM=closure mise run serve`. Any other
-value stops the service at startup. Both forms read the same database and give the same answers, so
-you can switch between starts. [Nested groups](docs/nested-groups.md) explains both.
+groups. `APP_ACCESS_FORM` overrides it. Both forms read the same database and give the same answers.
+[Nested groups](docs/nested-groups.md) explains both.
 
 In a second terminal at the root, build `warden` and set a variable to each caller's ID. The
 `--as` flag names a command's caller:
@@ -70,8 +68,7 @@ group covers its members, and the members of any group inside it:
 | Hana | labeler on the unit Finance |
 | Ivan | administrator on the whole service |
 
-The groups nest two deep. On call is in both Engineering staff and Finance staff, which are in
-Staff:
+The groups nest two deep:
 
 | Group | Grants | Members |
 |---|---|---|
@@ -104,8 +101,7 @@ done
 Each line is one caller's total, then the titles. Dave's grants overlap, and Frank reaches Staff's
 grant through both of On call's groups. Each document still appears and counts once. Labels block
 Payroll from Carol, Dave, and the Finance reporter, and Runbook from Dave, although their grants
-reach those documents. Frank, Grace, and Hana read Payroll because they hold `hr` and `finance`,
-Frank and Grace through Finance staff and Hana as her own:
+reach those documents. Frank, Grace, and Hana read Payroll because they hold `hr` and `finance`:
 
 ```text
 [3,"Roadmap","Runbook","Backup plan"]
@@ -165,7 +161,7 @@ renamed document 5eed0003-0000-4000-8000-000000000004, now at version 3
 
 ### What a refusal looks like
 
-Set variables to the IDs of three units and three documents in the `demo` data:
+Set variables to the `demo` units' and documents' IDs:
 
 ```sh
 northwind=5eed0002-0000-4000-8000-000000000001
@@ -176,8 +172,8 @@ budget=5eed0003-0000-4000-8000-000000000005
 payroll=5eed0003-0000-4000-8000-000000000006
 ```
 
-Bob can read the one document he holds a grant on. For the other document in its unit, and for the
-unit itself, he gets `404 Not Found`, the same as for an ID that doesn't exist:
+Bob can read the one document he holds a grant on. For its unit, and the unit's other document, he
+gets `404 Not Found`, the same as for an ID that doesn't exist:
 
 ```sh
 bin/warden document get "$budget" --as "$bob"
@@ -187,7 +183,7 @@ bin/warden unit get "$finance" --as "$bob"
 
 A rename takes the version you last read. Alice's first rename advances the document to version 2,
 so her second gets `412 Precondition Failed`. Dave can read the document but not rename it, so he
-gets `404 Not Found`, whatever version he sends:
+gets `404 Not Found` at any version:
 
 ```sh
 bin/warden document rename "$roadmap" --version 1 --title "Next year" --as "$alice"
@@ -214,9 +210,8 @@ bin/warden unit create --name Legal --parent "$northwind" --as "$carol"
 bin/warden unit create --name Contoso --as "$carol"
 ```
 
-`bin/warden --help` lists the commands. The service's terminal shows a `caller` record for each
-request `warden` sends. These pages explain how the service reaches these answers and what proves
-them:
+`bin/warden --help` lists the commands. The service logs a `caller` record for each request. These
+pages explain the answers and what proves them:
 
 - [One predicate decides](docs/one-predicate.md)
 - [Nested groups](docs/nested-groups.md)
@@ -224,10 +219,32 @@ them:
 - [Access management](docs/access-management.md), where Ivan manages access
 - [Access-change events](docs/access-events.md), where Ivan follows the events
 - [Sharing](docs/sharing.md)
+- [Every list matches](docs/expected-lists.md)
+
+### Serve the generated data
+
+Load 100,000 or 1 million generated documents into `dataset_100k` or `dataset_1m`:
+
+```sh
+mise run db:load 100k
+mise run db:load 1m
+```
+
+Loading a size again replaces its database and no other, and clears what an interrupted load left.
+It refuses while anything is connected to that database.
+
+Stop the service, then serve one without the `demo` rows:
+
+```sh
+mise run serve:dataset 100k
+```
+
+[List as a generated reader](docs/expected-lists.md#list-as-a-generated-reader) gives callers' IDs.
 
 ### Clean up
 
-Stop the service with Ctrl+C, then delete the PostgreSQL and NATS containers and their data:
+Stop the service with Ctrl+C, then delete the PostgreSQL and NATS containers and their data, the
+generated databases included:
 
 ```sh
 mise run db:reset
@@ -242,7 +259,7 @@ mise run check
 mise run integration
 ```
 
-The check builds, lints, and tests the code, and needs no database or NATS. The integration task
-needs Docker: it tests `sdk/access`, and the built `warden` against the built service, on a
-throwaway PostgreSQL and NATS, which it removes whether the tests pass or fail. The spike has no CI,
-so run both yourself.
+The check builds, lints, and tests the code without a database or NATS. The integration task needs
+Docker: it tests `sdk/access` and the built commands on a throwaway PostgreSQL and NATS, which it
+always removes. The spike has no CI: run both, and the
+[full-size proof](docs/expected-lists.md#run-the-full-size-proof).

@@ -17,17 +17,6 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-var forms = []access.Form{access.Recursive, access.Closure}
-
-func under(form access.Form) []string { return []string{"APP_ACCESS_FORM=" + string(form)} }
-
-func eachForm(t *testing.T, test func(t *testing.T, form access.Form)) {
-	t.Helper()
-	for _, form := range forms {
-		t.Run(string(form), func(t *testing.T) { test(t, form) })
-	}
-}
-
 type membershipChange func(*access.Store, context.Context, *sqlate.Tx, access.Membership) error
 
 func (o *organization) changeMembership(t *testing.T, change membershipChange, group, member webtest.Header) {

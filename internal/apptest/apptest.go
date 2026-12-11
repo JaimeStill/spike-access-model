@@ -7,13 +7,10 @@ import (
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-messaging/memory"
-	msgpg "github.com/standards-lab/go-messaging/postgres"
-	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/sqltest"
 
-	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/internal/app"
-	"github.com/JaimeStill/spike-access-model/sdk/access"
+	"github.com/JaimeStill/spike-access-model/internal/schema"
 )
 
 // ScriptDatabase replaces a's database node with a pool over the scripted
@@ -46,12 +43,12 @@ func MemoryBroker(t testing.TB, a *app.App) *memory.Broker {
 // on a database that already holds every migration, go-messaging's set
 // first.
 func SchemaCurrent() []sqltest.Response {
-	messaging, err := msgpg.Migrations()
+	sets, err := schema.Migrations()
 	if err != nil {
 		panic("apptest: " + err.Error())
 	}
 	var responses []sqltest.Response
-	for _, set := range []migrate.Set{messaging, access.Migrations(), data.Migrations()} {
+	for _, set := range sets {
 		historyExists := sqltest.Response{Columns: []string{"count"}, Rows: [][]driver.Value{{int64(1)}}}
 		history := sqltest.Response{Columns: []string{"version", "name", "dirty"}}
 		for _, m := range set.Migrations {

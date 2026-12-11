@@ -7,7 +7,7 @@ sql = "github.com/standards-lab/sqlate"
 access = "sdk/access/patterns"
 
 [statements]
-dirs = ["data/statements", "domain/*/statements", "sdk/access/statements"]
+dirs = ["data/statements", "dataset/loader/statements", "domain/*/statements", "internal/standing/statements", "sdk/access/statements"]
 verb_named = true
 delimiter = true
 native_forms = true

@@ -8,22 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/spike-access-model/integration"
 )
-
-type document struct {
-	ID        string    `json:"id"`
-	UnitID    string    `json:"unit_id"`
-	Title     string    `json:"title"`
-	Version   int64     `json:"version"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
 
 func createDocument(t *testing.T, c *webtest.Client, unitID, title string) string {
 	t.Helper()

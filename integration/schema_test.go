@@ -8,10 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
-	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 
 	"github.com/JaimeStill/spike-access-model/data"
@@ -34,27 +32,6 @@ func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 	_ = s.Client().Get(t, "/admin/database", asCaller).Problem(t, http.StatusNotFound)
 
 	wantEveryMigration(t, db)
-}
-
-func wantEveryMigration(t *testing.T, db *pgtest.Database) {
-	t.Helper()
-	messaging, err := msgpg.Migrations()
-	if err != nil {
-		t.Fatalf("the messaging migrations: %v", err)
-	}
-	for table, want := range map[string]int{
-		msgpg.Table:          len(messaging.Migrations),
-		access.Table:         len(access.Migrations().Migrations),
-		migrate.DefaultTable: len(data.Migrations().Migrations),
-	} {
-		var applied int
-		if err := db.Pool.QueryRow("SELECT count(*) FROM " + table + " WHERE NOT dirty").Scan(&applied); err != nil {
-			t.Fatalf("read the history: %v", err)
-		}
-		if applied != want {
-			t.Errorf("%s: applied migrations = %d, want every one of %d", table, applied, want)
-		}
-	}
 }
 
 func beforeResources(t *testing.T) *pgtest.Database {
