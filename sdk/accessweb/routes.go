@@ -43,7 +43,7 @@ type Routes struct {
 
 type handler struct {
 	Routes
-	kinds kinds
+	kinds Kinds
 }
 
 // Groups builds the management route groups, each to be mounted under the
@@ -101,7 +101,7 @@ func (r Routes) Groups() []*web.Group {
 	}
 	h := &handler{Routes: r}
 	if r.Recorder != nil {
-		h.kinds = defineKinds(r.Prefix)
+		h.kinds = DefineKinds(r.Prefix)
 	}
 	ew := web.NewErrorWriter(r.Logger, status)
 	subjects := web.NewGroup("/subjects")
@@ -145,7 +145,7 @@ func (h *handler) createSubject(w http.ResponseWriter, r *http.Request) error {
 			return Subject{}, err
 		}
 		created := subjectOf(s)
-		raise(q, h.kinds.subjectCreated, created.ID.String(), created, caller)
+		raise(q, h.kinds.SubjectCreated, created.ID.String(), created, caller)
 		return created, nil
 	})
 	if err != nil {
@@ -195,11 +195,11 @@ func (h *handler) members(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handler) addMembership(w http.ResponseWriter, r *http.Request) error {
-	return h.changeMembership(w, r, h.Manager.AddMembership, h.kinds.membershipAdded)
+	return h.changeMembership(w, r, h.Manager.AddMembership, h.kinds.MembershipAdded)
 }
 
 func (h *handler) removeMembership(w http.ResponseWriter, r *http.Request) error {
-	return h.changeMembership(w, r, h.Manager.RemoveMembership, h.kinds.membershipRemoved)
+	return h.changeMembership(w, r, h.Manager.RemoveMembership, h.kinds.MembershipRemoved)
 }
 
 func (h *handler) changeMembership(w http.ResponseWriter, r *http.Request, run func(context.Context, *sqlate.Tx, uuid.UUID, access.Membership) error, kind event.EventKind[Membership]) error {
@@ -248,11 +248,11 @@ func (h *handler) grants(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handler) addGrant(w http.ResponseWriter, r *http.Request) error {
-	return h.changeGrant(w, r, h.Manager.AddGrant, h.kinds.grantAdded)
+	return h.changeGrant(w, r, h.Manager.AddGrant, h.kinds.GrantAdded)
 }
 
 func (h *handler) removeGrant(w http.ResponseWriter, r *http.Request) error {
-	return h.changeGrant(w, r, h.Manager.RemoveGrant, h.kinds.grantRemoved)
+	return h.changeGrant(w, r, h.Manager.RemoveGrant, h.kinds.GrantRemoved)
 }
 
 func (h *handler) changeGrant(w http.ResponseWriter, r *http.Request, run func(context.Context, *sqlate.Tx, uuid.UUID, access.Grant) error, kind event.EventKind[Grant]) error {
@@ -293,7 +293,7 @@ func (h *handler) addLabelSet(w http.ResponseWriter, r *http.Request) error {
 	}
 	err = change(r.Context(), h, caller, func(ctx context.Context, tx *sqlate.Tx) error {
 		return h.Manager.AddLabelSet(ctx, tx, caller, access.LabelSet{Name: body.Name, Mode: access.Mode(body.Mode)})
-	}, h.kinds.labelSetCreated, body.Name, body)
+	}, h.kinds.LabelSetCreated, body.Name, body)
 	if err != nil {
 		return err
 	}
@@ -333,7 +333,7 @@ func (h *handler) addLabel(w http.ResponseWriter, r *http.Request) error {
 	}
 	err = change(r.Context(), h, caller, func(ctx context.Context, tx *sqlate.Tx) error {
 		return h.Manager.AddLabel(ctx, tx, caller, access.Label{Name: body.Name, Set: body.Set})
-	}, h.kinds.labelCreated, body.Name, body)
+	}, h.kinds.LabelCreated, body.Name, body)
 	if err != nil {
 		return err
 	}
@@ -381,11 +381,11 @@ func (h *handler) subjectLabels(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handler) addSubjectLabel(w http.ResponseWriter, r *http.Request) error {
-	return h.changeSubjectLabel(w, r, h.Manager.AddSubjectLabel, h.kinds.heldLabelGiven)
+	return h.changeSubjectLabel(w, r, h.Manager.AddSubjectLabel, h.kinds.HeldLabelGiven)
 }
 
 func (h *handler) removeSubjectLabel(w http.ResponseWriter, r *http.Request) error {
-	return h.changeSubjectLabel(w, r, h.Manager.RemoveSubjectLabel, h.kinds.heldLabelTaken)
+	return h.changeSubjectLabel(w, r, h.Manager.RemoveSubjectLabel, h.kinds.HeldLabelTaken)
 }
 
 func (h *handler) changeSubjectLabel(w http.ResponseWriter, r *http.Request, run func(context.Context, *sqlate.Tx, uuid.UUID, access.SubjectLabel) error, kind event.EventKind[HeldLabel]) error {

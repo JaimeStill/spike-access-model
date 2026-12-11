@@ -104,3 +104,8 @@ type seededDocument struct {
 	UnitID uuid.UUID `json:"unit_id"`
 	Title  string    `json:"title"`
 }
+
+type seededLabel struct {
+	DocumentID uuid.UUID `json:"document_id"`
+	Label      string    `json:"label"`
+}

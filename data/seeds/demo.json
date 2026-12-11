@@ -75,10 +75,10 @@
     { "subject_id": "5eed0001-0000-4000-8000-000000000014", "label": "hr" },
     { "subject_id": "5eed0001-0000-4000-8000-000000000014", "label": "finance" }
   ],
-  "resource_labels": [
-    { "resource_id": "5eed0003-0000-4000-8000-000000000006", "label": "hr" },
-    { "resource_id": "5eed0003-0000-4000-8000-000000000006", "label": "finance" },
-    { "resource_id": "5eed0003-0000-4000-8000-000000000003", "label": "emea" },
-    { "resource_id": "5eed0003-0000-4000-8000-000000000003", "label": "amer" }
+  "document_labels": [
+    { "document_id": "5eed0003-0000-4000-8000-000000000006", "label": "hr" },
+    { "document_id": "5eed0003-0000-4000-8000-000000000006", "label": "finance" },
+    { "document_id": "5eed0003-0000-4000-8000-000000000003", "label": "emea" },
+    { "document_id": "5eed0003-0000-4000-8000-000000000003", "label": "amer" }
   ]
 }

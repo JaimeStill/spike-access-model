@@ -11,8 +11,9 @@
 //     checks every recorded store against the live schema.
 //   - [Migrations]: the service's own migration set.
 //   - [Seeder], built by [NewSeeder]: applies a named state, a file under
-//     seeds/, from each domain's [Seed]. [SeedTx] is the transaction it
-//     runs in, and [SeedRows] decodes a state's rows.
+//     seeds/, from each domain's [Seed], committing one event for each row
+//     it adds. [SeedTx] is the transaction it runs in, with the queue of
+//     its events, and [SeedRows] decodes a state's rows.
 //   - [Scope]: the arguments that limit a statement to what a caller's
 //     grants reach.
 //   - [Read] and [Paging]: a projection's collection read as a request

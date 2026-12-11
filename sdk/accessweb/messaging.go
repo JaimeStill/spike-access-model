@@ -15,29 +15,38 @@ type Recorder = event.Recorder[*sqlate.Tx]
 
 const callerExtension = "caller"
 
-type kinds struct {
-	subjectCreated    event.EventKind[Subject]
-	membershipAdded   event.EventKind[Membership]
-	membershipRemoved event.EventKind[Membership]
-	heldLabelGiven    event.EventKind[HeldLabel]
-	heldLabelTaken    event.EventKind[HeldLabel]
-	grantAdded        event.EventKind[Grant]
-	grantRemoved      event.EventKind[Grant]
-	labelSetCreated   event.EventKind[LabelSet]
-	labelCreated      event.EventKind[Label]
+// Kinds are the event kinds of the management commands under one prefix,
+// one per command: the kinds [Routes.Groups] raises with a Recorder, and
+// the kinds a service raises for the rows a seed adds, so each kind's type
+// and data stay one contract.
+type Kinds struct {
+	SubjectCreated    event.EventKind[Subject]
+	MembershipAdded   event.EventKind[Membership]
+	MembershipRemoved event.EventKind[Membership]
+	HeldLabelGiven    event.EventKind[HeldLabel]
+	HeldLabelTaken    event.EventKind[HeldLabel]
+	GrantAdded        event.EventKind[Grant]
+	GrantRemoved      event.EventKind[Grant]
+	LabelSetCreated   event.EventKind[LabelSet]
+	LabelCreated      event.EventKind[Label]
 }
 
-func defineKinds(prefix string) kinds {
-	return kinds{
-		subjectCreated:    event.Define[Subject](prefix + ".subject.created"),
-		membershipAdded:   event.Define[Membership](prefix + ".membership.added"),
-		membershipRemoved: event.Define[Membership](prefix + ".membership.removed"),
-		heldLabelGiven:    event.Define[HeldLabel](prefix + ".held_label.given"),
-		heldLabelTaken:    event.Define[HeldLabel](prefix + ".held_label.taken"),
-		grantAdded:        event.Define[Grant](prefix + ".grant.added"),
-		grantRemoved:      event.Define[Grant](prefix + ".grant.removed"),
-		labelSetCreated:   event.Define[LabelSet](prefix + ".label_set.created"),
-		labelCreated:      event.Define[Label](prefix + ".label.created"),
+// DefineKinds returns the [Kinds] whose types are prefix followed by
+// .subject.created, .membership.added and .membership.removed,
+// .held_label.given and .held_label.taken, .grant.added and .grant.removed,
+// .label_set.created, and .label.created. A prefix that event.CheckType
+// refuses panics.
+func DefineKinds(prefix string) Kinds {
+	return Kinds{
+		SubjectCreated:    event.Define[Subject](prefix + ".subject.created"),
+		MembershipAdded:   event.Define[Membership](prefix + ".membership.added"),
+		MembershipRemoved: event.Define[Membership](prefix + ".membership.removed"),
+		HeldLabelGiven:    event.Define[HeldLabel](prefix + ".held_label.given"),
+		HeldLabelTaken:    event.Define[HeldLabel](prefix + ".held_label.taken"),
+		GrantAdded:        event.Define[Grant](prefix + ".grant.added"),
+		GrantRemoved:      event.Define[Grant](prefix + ".grant.removed"),
+		LabelSetCreated:   event.Define[LabelSet](prefix + ".label_set.created"),
+		LabelCreated:      event.Define[Label](prefix + ".label.created"),
 	}
 }
 

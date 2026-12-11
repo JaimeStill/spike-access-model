@@ -12,6 +12,7 @@ import (
 
 	"github.com/JaimeStill/spike-access-model/data"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
+	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
 
 func defineAdmin(g *graph.Graph, n *Nodes) {
@@ -32,8 +33,9 @@ func (n *Nodes) newSchema(s *graph.Scope) (*admin.Service, error) {
 	}
 	sql.Register("messaging", verifier(msgpg.Verify))
 	return admin.New(s.Use(n.Database), sql.DB, migrator, sql.Catalog, admin.Options{
-		Seed:    *s.Use(n.Config).Admin.Seed,
-		Seeder:  data.NewSeeder(sql, s.Use(n.Access), s.Use(n.Unit).Seed(), s.Use(n.Document).Seed()),
+		Seed: *s.Use(n.Config).Admin.Seed,
+		Seeder: data.NewSeeder(sql, s.Use(n.Access), s.Use(n.Runtime).Recorder, accessweb.DefineKinds(managementEvents),
+			s.Use(n.Unit).Seed(), s.Use(n.Document).Seed(), s.Use(n.Document).LabelSeed()),
 		Logger:  logger,
 		OnReset: data.OnReset(sql.DB, s.Use(n.Runtime).Recorder),
 	}), nil

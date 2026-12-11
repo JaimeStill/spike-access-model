@@ -37,7 +37,7 @@ type store struct {
 	view        query.Projection[Document]
 	createRows  query.Rows[DocumentData]
 	storedRows  query.Rows[DocumentData]
-	seedRow     query.Statement
+	seedRows    query.Rows[DocumentData]
 	renameGuard query.Guard
 	addLabel    query.Statement
 	removeLabel query.Statement
@@ -55,7 +55,7 @@ func newStore(db *data.Database, resources *access.Store, events *Recorder) *sto
 		view:        stmts.Statement("document_view").Project(query.Scanner[Document]()),
 		createRows:  stmts.Statement("create").Scan(query.Scanner[DocumentData]()),
 		storedRows:  stmts.Statement("stored").Scan(query.Scanner[DocumentData]()),
-		seedRow:     stmts.Statement("seed"),
+		seedRows:    stmts.Statement("seed").Scan(query.Scanner[DocumentData]()),
 		renameGuard: stmts.Statement("rename").Guarded(stmts.Statement("version"), "version"),
 		addLabel:    stmts.Statement("add_label"),
 		removeLabel: stmts.Statement("remove_label"),
@@ -194,11 +194,37 @@ func (s seed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (
 		if err := tx.AddResource(ctx, access.Resource{ID: r.ID, ParentID: &r.UnitID}); err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Title, err)
 		}
-		n, err := s.store.seedRow.Exec(ctx, tx.Tx, args)
+		created, err := s.store.seedRows.All(ctx, tx.Tx, args)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Title, err)
 		}
-		added += int(n)
+		for _, d := range created {
+			DocumentCreated.Raise(tx.Events, d.ID, d, event.RaiseOptions{})
+		}
+		added += len(created)
+	}
+	return added, nil
+}
+
+type labelSeed struct{}
+
+func (labelSeed) Key() string { return "document_labels" }
+
+func (labelSeed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := data.SeedRows[seededLabel](raw)
+	if err != nil {
+		return 0, err
+	}
+	added := 0
+	for _, r := range rows {
+		ok, err := tx.AddResourceLabel(ctx, access.ResourceLabel{ResourceID: r.DocumentID, Label: r.Label})
+		if err != nil {
+			return 0, fmt.Errorf("%s on %s: %w", r.Label, r.DocumentID, err)
+		}
+		if ok {
+			LabelAdded.Raise(tx.Events, r.DocumentID.String(), LabelData{DocumentID: r.DocumentID.String(), Label: r.Label}, event.RaiseOptions{})
+			added++
+		}
 	}
 	return added, nil
 }

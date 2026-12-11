@@ -73,13 +73,15 @@
 // sdk/access's, the seeder's, and go-messaging's, against the live schema,
 // so a statement that does not match the schema stops the start. Last, it
 // applies the state the configuration names, if any, through the data
-// package's seeder, which the layer builds from the domains' seeds. It is
-// ready only once all pass. Its reset hook commits the data package's reset
-// event before a reset seeds. The service mounts no /admin route.
+// package's seeder, which the layer builds from the domains' seeds and the
+// management commands' event kinds, and which emits through the messaging
+// runtime's recorder. It is ready only once all pass. Its reset hook commits
+// the data package's reset event before a reset seeds. The service mounts no
+// /admin route.
 //
 // The reactors layer holds the messaging runtime, built over the broker and
 // go-messaging's PostgreSQL statements, whose recorder the reset, the
-// domains' commands, and the management commands emit through, and the relay, which publishes each committed outbox row, oldest
+// seed, the domains' commands, and the management commands emit through, and the relay, which publishes each committed outbox row, oldest
 // first, to the broker.
 //
 // The middleware stack runs RequestID ahead of RequestLogger, so a request's

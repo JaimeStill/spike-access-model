@@ -103,5 +103,12 @@ func (s *Service) Labels(ctx context.Context, subject caller.Subject, id string)
 }
 
 // Seed is the domain's part of the named states, the rows a state holds
-// under "documents". The composition root hands it to data.NewSeeder.
+// under "documents", each committing [DocumentCreated] when the seed adds
+// it. The composition root hands it to data.NewSeeder.
 func (s *Service) Seed() data.Seed { return seed{s.store} }
+
+// LabelSeed is the part of the named states that puts labels on documents,
+// the rows a state holds under "document_labels", each a document's ID and
+// a label's name, committing [LabelAdded] when the seed adds it. The
+// composition root hands it to data.NewSeeder after [Service.Seed].
+func (s *Service) LabelSeed() data.Seed { return labelSeed{} }

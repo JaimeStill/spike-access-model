@@ -34,7 +34,7 @@ type store struct {
 	stmts      *query.Statements
 	view       query.Projection[Unit]
 	createRows query.Rows[UnitData]
-	seedRow    query.Statement
+	seedRows   query.Rows[UnitData]
 }
 
 func newStore(db *data.Database, resources *access.Store, events *Recorder) *store {
@@ -46,7 +46,7 @@ func newStore(db *data.Database, resources *access.Store, events *Recorder) *sto
 		stmts:      stmts,
 		view:       stmts.Statement("unit_view").Project(query.Scanner[Unit]()),
 		createRows: stmts.Statement("create").Scan(query.Scanner[UnitData]()),
-		seedRow:    stmts.Statement("seed"),
+		seedRows:   stmts.Statement("seed").Scan(query.Scanner[UnitData]()),
 	}
 	db.Register("unit", s)
 	return s
@@ -110,11 +110,14 @@ func (s seed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (
 		if err := tx.AddResource(ctx, access.Resource{ID: r.ID, ParentID: r.ParentID, Container: true}); err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
 		}
-		n, err := s.store.seedRow.Exec(ctx, tx.Tx, args)
+		created, err := s.store.seedRows.All(ctx, tx.Tx, args)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
 		}
-		added += int(n)
+		for _, u := range created {
+			UnitCreated.Raise(tx.Events, u.ID, u, event.RaiseOptions{})
+		}
+		added += len(created)
 	}
 	return added, nil
 }

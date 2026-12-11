@@ -4,7 +4,8 @@
 // The package's API:
 //
 //   - [Service], built by [New]: the domain's operations, one per endpoint,
-//     and [Service.Seed], its part of the named states.
+//     and [Service.Seed] and [Service.LabelSeed], its parts of the named
+//     states.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Document]: the read shape, and [Label], a label on a document.
 //   - [CreateDocument] and [RenameDocument]: the commands' inputs, which

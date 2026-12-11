@@ -54,5 +54,6 @@ func (s *Service) Create(ctx context.Context, subject caller.Subject, c CreateUn
 }
 
 // Seed is the domain's part of the named states, the rows a state holds
-// under "units". The composition root hands it to data.NewSeeder.
+// under "units", each committing [UnitCreated] when the seed adds it. The
+// composition root hands it to data.NewSeeder.
 func (s *Service) Seed() data.Seed { return seed{s.store} }
