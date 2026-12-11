@@ -2,6 +2,7 @@ package configtest
 
 import (
 	"net"
+	"strconv"
 	"testing"
 
 	"github.com/standards-lab/go-core/logging"
@@ -19,8 +20,9 @@ func Minimal() *config.Config {
 
 // Config returns a finalized Config whose composition performs no I/O: the
 // server on a loopback ephemeral port, debug logging so requests leave
-// records, and the database at a closed loopback port, so a connection is
-// refused at once. The empty prefix disables environment overrides.
+// records, and the database and the NATS server at closed loopback ports,
+// so a connection is refused at once. The empty prefix disables environment
+// overrides.
 func Config(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := Minimal()
@@ -30,6 +32,7 @@ func Config(t *testing.T) *config.Config {
 	cfg.Database.Host = "127.0.0.1"
 	cfg.Database.Port = new(closedPort(t))
 	cfg.Database.User = "app"
+	cfg.NATS.URL = "nats://127.0.0.1:" + strconv.Itoa(closedPort(t))
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("finalize hermetic config: %v", err)
 	}

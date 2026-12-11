@@ -73,6 +73,25 @@ type Label struct {
 	Mode string `json:"mode"`
 }
 
+// DocumentData is the data of [DocumentCreated] and [DocumentRenamed]: the
+// document as the command stored it, its stored fields alone, without the
+// read model's timestamps. The json tags are the event's contract and the
+// scan contract.
+type DocumentData struct {
+	ID      string `json:"id"`
+	UnitID  string `json:"unit_id"`
+	Title   string `json:"title"`
+	Version int64  `json:"version"`
+}
+
+// LabelData is the data of [LabelAdded] and [LabelRemoved]: the row that
+// puts a label on a document, the document's ID and the label's name, which
+// names it among every set. A removal carries the row it removed.
+type LabelData struct {
+	DocumentID string `json:"document_id"`
+	Label      string `json:"label"`
+}
+
 func validLabel(label string) error {
 	if !utf8.ValidString(label) || strings.ContainsRune(label, 0) {
 		return fmt.Errorf("%w: label must be UTF-8 and hold no NUL character", ErrValidation)
@@ -84,4 +103,9 @@ type seededDocument struct {
 	ID     uuid.UUID `json:"id"`
 	UnitID uuid.UUID `json:"unit_id"`
 	Title  string    `json:"title"`
+}
+
+type seededLabel struct {
+	DocumentID uuid.UUID `json:"document_id"`
+	Label      string    `json:"label"`
 }

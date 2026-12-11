@@ -76,8 +76,10 @@ type running struct {
 func start(t *testing.T, cfg *config.Config) *running {
 	t.Helper()
 	buf := &syncBuffer{}
+	cfg.Messaging.RelayPoll = libconfig.Duration(time.Hour)
 	a := app.New(cfg, buf)
-	apptest.ScriptDatabase(t, a, apptest.SchemaCurrent()...)
+	apptest.ScriptDatabase(t, a, append(apptest.SchemaCurrent(), apptest.OutboxEmpty())...)
+	apptest.MemoryBroker(t, a)
 	return run(t, a, buf)
 }
 
@@ -195,7 +197,7 @@ func TestRun_ReadyzContract(t *testing.T) {
 	if got.Status != "ready" {
 		t.Errorf("readiness status = %q, want ready", got.Status)
 	}
-	want := []check{{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "schema", Ready: true}}
+	want := []check{{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "schema", Ready: true}, {Name: "relay", Ready: true}}
 	if !slices.Equal(got.Checks, want) {
 		t.Errorf("readiness checks = %+v, want exactly %+v", got.Checks, want)
 	}
@@ -258,7 +260,16 @@ func wantStartupFailure(t *testing.T, r *running, mentions ...string) {
 
 func TestRun_UnreachableDatabaseStopsTheStart(t *testing.T) {
 	buf := &syncBuffer{}
-	wantStartupFailure(t, run(t, app.New(configtest.Config(t), buf), buf), "database")
+	a := app.New(configtest.Config(t), buf)
+	apptest.MemoryBroker(t, a)
+	wantStartupFailure(t, run(t, a, buf), "database")
+}
+
+func TestRun_UnreachableBrokerStopsTheStart(t *testing.T) {
+	buf := &syncBuffer{}
+	a := app.New(configtest.Config(t), buf)
+	apptest.ScriptDatabase(t, a, apptest.SchemaCurrent()...)
+	wantStartupFailure(t, run(t, a, buf), "broker: nats: connect")
 }
 
 func TestRun_ASeedThatFailsStopsTheStart(t *testing.T) {
@@ -280,6 +291,7 @@ func TestRun_ASeedThatFailsStopsTheStart(t *testing.T) {
 			buf := &syncBuffer{}
 			a := app.New(cfg, buf)
 			apptest.ScriptDatabase(t, a, tc.script...)
+			apptest.MemoryBroker(t, a)
 			wantStartupFailure(t, run(t, a, buf), tc.mentions...)
 		})
 	}
@@ -300,6 +312,7 @@ func TestRun_StatementNotMatchingTheSchemaStopsTheStart(t *testing.T) {
 			buf := &syncBuffer{}
 			a := app.New(configtest.Config(t), buf)
 			rec := apptest.ScriptDatabase(t, a, apptest.SchemaCurrent()...)
+			apptest.MemoryBroker(t, a)
 			rec.FailPrepare = func(query string) error {
 				if strings.Contains(query, text) {
 					return errors.New("column does not exist")

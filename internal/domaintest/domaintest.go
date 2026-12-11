@@ -1,14 +1,17 @@
 package domaintest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate"
@@ -27,7 +30,40 @@ const (
 	EngineText = "engine text"
 	// Constraint is the constraint a [Violation] names.
 	Constraint = "uq_secret"
+	// Source is the source a [Events] recorder stamps.
+	Source = "spike"
 )
+
+// Events is a sink that holds every event written through it, for a test
+// that reads what a command emitted. The zero value is ready to use, and
+// safe for concurrent use.
+type Events struct {
+	mu      sync.Mutex
+	written []event.Event
+	inTx    bool
+}
+
+// Write holds es, and whether they came with a transaction.
+func (e *Events) Write(_ context.Context, tx *sqlate.Tx, es ...event.Event) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.inTx = tx != nil
+	e.written = append(e.written, es...)
+	return nil
+}
+
+// Written returns the events written so far, in order, and whether the
+// last write came with a transaction.
+func (e *Events) Written() ([]event.Event, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]event.Event(nil), e.written...), e.inTx
+}
+
+// Recorder returns a recorder that writes through e and stamps [Source].
+func (e *Events) Recorder() *event.Recorder[*sqlate.Tx] {
+	return event.NewRecorder[*sqlate.Tx](e, Source, event.Options{})
+}
 
 // Serve returns the handler of the group routes builds over a database that
 // answers with responses in order, and the driver's Recorder. The group's

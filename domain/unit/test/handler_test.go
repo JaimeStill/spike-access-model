@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,9 +40,17 @@ var created = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
-	return domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
-		return unit.Routes(unit.New(db, access.New(db.Dialect(), access.Recursive)), limits, logger)
+	h, db, _ := serve(t, responses...)
+	return h, db
+}
+
+func serve(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder, *domaintest.Events) {
+	t.Helper()
+	events := &domaintest.Events{}
+	h, db := domaintest.Serve(t, func(db *data.Database, limits web.Limits, logger *slog.Logger) *web.Group {
+		return unit.Routes(unit.New(db, access.New(db.Dialect(), access.Recursive), events.Recorder()), limits, logger)
 	}, responses...)
+	return h, db, events
 }
 
 func units(names ...string) sqltest.Response {
@@ -55,8 +64,8 @@ func units(names ...string) sqltest.Response {
 
 var (
 	added    = sqltest.Response{Affected: 1}
-	identity = sqltest.Response{Columns: []string{"id", "version"}, Rows: [][]driver.Value{{unitID, int64(1)}}}
-	noRow    = sqltest.Response{Columns: []string{"id", "version"}}
+	identity = sqltest.Response{Columns: []string{"id", "parent_id", "name", "version"}, Rows: [][]driver.Value{{unitID, parentID, "Acme", int64(1)}}}
+	noRow    = sqltest.Response{Columns: []string{"id", "parent_id", "name", "version"}}
 )
 
 func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
@@ -73,7 +82,7 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 		"a name with its space": {`{"name":"Acme West"}`, nil, "Acme West"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, added, added, identity)
+			h, db, events := serve(t, added, added, identity)
 			rec := domaintest.Send(h, "POST", "/units", tc.body)
 			if got := domaintest.Decode[unit.Identity](t, rec, http.StatusCreated); got != (unit.Identity{ID: unitID, Version: 1}) {
 				t.Errorf("identity = %+v", got)
@@ -92,6 +101,7 @@ func TestCreate_AnswersTheIdentityWithItsLocation(t *testing.T) {
 			if !slices.Equal(resource, []any{id, tc.parent, true}) || !slices.Equal(created, []any{tc.unitName, id, domaintest.Caller, createCapability}) {
 				t.Errorf("resource = %v, unit = %v, want one ID, under %v, named %q, created as the caller with %s", resource, created, tc.parent, tc.unitName, createCapability)
 			}
+			assertCreated(t, events)
 		})
 	}
 }
@@ -103,12 +113,33 @@ func TestCreate_ARefusalRollsTheTransactionBack(t *testing.T) {
 		"the caller refused":   {added, added, noRow},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, db := routes(t, responses...)
+			h, db, events := serve(t, responses...)
 			domaintest.Send(h, "POST", "/units", `{"name":"Acme"}`)
 			if ops := db.Ops(); ops[len(ops)-1] != sqltest.OpRollback || slices.Contains(ops, sqltest.OpCommit) {
 				t.Errorf("calls = %v, want a rollback and no commit", ops)
 			}
+			if written, _ := events.Written(); len(written) != 0 {
+				t.Errorf("events = %+v, want none", written)
+			}
 		})
+	}
+}
+
+func assertCreated(t *testing.T, events *domaintest.Events) {
+	t.Helper()
+	written, inTx := events.Written()
+	if len(written) != 1 || !inTx {
+		t.Fatalf("events = %+v, in a transaction %t, want one in the transaction", written, inTx)
+	}
+	e := written[0]
+	if e.Type != "spike.unit.created" || e.Type != unit.UnitCreated.Type() || e.Subject != unitID || e.Source != domaintest.Source {
+		t.Errorf("event = %+v, want spike.unit.created about %s", e, unitID)
+	}
+	if want := `{"id":"` + unitID + `","parent_id":"` + parentID + `","name":"Acme","version":1}`; string(e.Data) != want {
+		t.Errorf("data = %s, want the stored unit, %s", e.Data, want)
+	}
+	if !maps.Equal(e.Extensions, map[string]string{caller.Extension: domaintest.Caller}) {
+		t.Errorf("extensions = %v, want the caller alone", e.Extensions)
 	}
 }
 

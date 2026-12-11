@@ -21,7 +21,8 @@
 //     [Manager.AddSubjectLabel], and [Manager.RemoveSubjectLabel], and
 //     lists, [Manager.Subjects], [Manager.Members], [Manager.Grants],
 //     [Manager.LabelSets], [Manager.Labels], and [Manager.SubjectLabels],
-//     each authorized by the scope pattern.
+//     each authorized by the scope pattern, and
+//     [Manager.AuthorizeService], the service-wide authority check alone.
 //   - [Read]: one page of a management list.
 //   - [Store], built by [New]: adds rows in the caller's transaction with
 //     [Store.AddSubject], [Store.AddResource], [Store.AddGrant],

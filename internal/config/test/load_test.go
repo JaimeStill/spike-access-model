@@ -139,7 +139,7 @@ func TestLoad_CommittedFilesServeLoopbackRecursivelyAndSeedOnlyLocally(t *testin
 	}
 }
 
-func TestLoad_CommittedFilesNameTheDevelopmentDatabase(t *testing.T) {
+func TestLoad_CommittedFilesNameTheDevelopmentDatabaseAndBroker(t *testing.T) {
 	files := map[string]string{}
 	for name, committed := range map[string]string{
 		"config.json":  "config.json",
@@ -163,6 +163,9 @@ func TestLoad_CommittedFilesNameTheDevelopmentDatabase(t *testing.T) {
 	db := cfg.Database
 	if db.Host != "127.0.0.1" || *db.Port != 5444 || db.Name != "app" || db.User != "app" || db.Password != "app" {
 		t.Errorf("Database = %+v, want app:app@127.0.0.1:5444/app", db)
+	}
+	if got := cfg.NATS.URL; got != "nats://127.0.0.1:4244" {
+		t.Errorf("NATS.URL = %q, want nats://127.0.0.1:4244", got)
 	}
 }
 

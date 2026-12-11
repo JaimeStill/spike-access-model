@@ -10,11 +10,16 @@ import (
 	"github.com/JaimeStill/spike-access-model/caller"
 	"github.com/JaimeStill/spike-access-model/domain/document"
 	"github.com/JaimeStill/spike-access-model/domain/unit"
+	"github.com/JaimeStill/spike-access-model/events"
+	"github.com/JaimeStill/spike-access-model/internal/config"
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
 
-const manageCapability = "spike.access.manage"
+const (
+	manageCapability = "spike.access.manage"
+	managementEvents = config.EventPrefix + ".access"
+)
 
 func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Unit = g.Define("unit", n.newUnit)
@@ -23,11 +28,11 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 }
 
 func (n *Nodes) newUnit(s *graph.Scope) (*unit.Service, error) {
-	return unit.New(s.Use(n.SQL), s.Use(n.Access)), nil
+	return unit.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder), nil
 }
 
 func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
-	return document.New(s.Use(n.SQL), s.Use(n.Access)), nil
+	return document.New(s.Use(n.SQL), s.Use(n.Access), s.Use(n.Runtime).Recorder), nil
 }
 
 func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {
@@ -57,10 +62,22 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 		Caller:   callerID,
 		Limits:   reads,
 		Logger:   logger,
+		Recorder: s.Use(n.Runtime).Recorder,
+		Prefix:   managementEvents,
 	}
 	for _, g := range management.Groups() {
 		api.Mount(g)
 	}
+	cfg := s.Use(n.Config)
+	api.Mount(events.Routes{
+		Stream:    s.Use(n.Broker),
+		Prefix:    cfg.NATS.Prefix,
+		Authority: s.Use(n.Management),
+		Database:  s.Use(n.SQL),
+		Caller:    callerID,
+		Events:    cfg.Server.EventStream(web.EventStreamOptions{}),
+		Logger:    logger,
+	}.Group())
 	return api
 }
 

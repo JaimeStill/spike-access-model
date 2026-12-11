@@ -6,6 +6,8 @@ import (
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-database"
+	"github.com/standards-lab/go-messaging/memory"
+	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/sqltest"
 
@@ -28,11 +30,28 @@ func ScriptDatabase(t testing.TB, a *app.App, responses ...sqltest.Response) *sq
 	return rec
 }
 
+// MemoryBroker replaces a's broker node with go-messaging's in-memory
+// broker, which needs no server, and returns it. It is a Replace, so it
+// panics once a has run a Build.
+func MemoryBroker(t testing.TB, a *app.App) *memory.Broker {
+	t.Helper()
+	broker := memory.New()
+	a.Graph().Replace(a.Nodes().Broker, func(*graph.Scope) (app.Broker, error) {
+		return broker, nil
+	})
+	return broker
+}
+
 // SchemaCurrent returns the responses the schema node reads when it starts
-// on a database that already holds every migration.
+// on a database that already holds every migration, go-messaging's set
+// first.
 func SchemaCurrent() []sqltest.Response {
+	messaging, err := msgpg.Migrations()
+	if err != nil {
+		panic("apptest: " + err.Error())
+	}
 	var responses []sqltest.Response
-	for _, set := range []migrate.Set{access.Migrations(), data.Migrations()} {
+	for _, set := range []migrate.Set{messaging, access.Migrations(), data.Migrations()} {
 		historyExists := sqltest.Response{Columns: []string{"count"}, Rows: [][]driver.Value{{int64(1)}}}
 		history := sqltest.Response{Columns: []string{"version", "name", "dirty"}}
 		for _, m := range set.Migrations {
@@ -41,4 +60,10 @@ func SchemaCurrent() []sqltest.Response {
 		responses = append(responses, historyExists, history)
 	}
 	return responses
+}
+
+// OutboxEmpty returns the response the relay's pass reads from an empty
+// outbox, which ends the pass with nothing to publish.
+func OutboxEmpty() sqltest.Response {
+	return sqltest.Response{Columns: []string{"seq", "header", "data"}}
 }

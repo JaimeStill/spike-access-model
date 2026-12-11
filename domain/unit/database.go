@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"uuid"
 
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
@@ -29,21 +30,23 @@ var files embed.FS
 type store struct {
 	db         *data.Database
 	resources  *access.Store
+	events     *Recorder
 	stmts      *query.Statements
 	view       query.Projection[Unit]
-	createRows query.Rows[Identity]
-	seedRow    query.Statement
+	createRows query.Rows[UnitData]
+	seedRows   query.Rows[UnitData]
 }
 
-func newStore(db *data.Database, resources *access.Store) *store {
+func newStore(db *data.Database, resources *access.Store, events *Recorder) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	s := &store{
 		db:         db,
 		resources:  resources,
+		events:     events,
 		stmts:      stmts,
 		view:       stmts.Statement("unit_view").Project(query.Scanner[Unit]()),
-		createRows: stmts.Statement("create").Scan(query.Scanner[Identity]()),
-		seedRow:    stmts.Statement("seed"),
+		createRows: stmts.Statement("create").Scan(query.Scanner[UnitData]()),
+		seedRows:   stmts.Statement("seed").Scan(query.Scanner[UnitData]()),
 	}
 	db.Register("unit", s)
 	return s
@@ -65,7 +68,7 @@ func (s *store) find(ctx context.Context, subject caller.Subject, id string) (Un
 func (s *store) create(ctx context.Context, subject caller.Subject, c CreateUnit) (Identity, error) {
 	id := uuid.NewV7()
 	args := data.Scope(subject, createCapability).With("id", id.String()).With("name", c.Name)
-	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Identity, error) {
+	return s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Identity, error) {
 		err := s.resources.AddResource(ctx, tx, access.Resource{ID: id, ParentID: c.ParentID, Container: true})
 		if errors.Is(err, access.ErrParentRefused) {
 			return Identity{}, fmt.Errorf("%w: %w", ErrParentMissing, err)
@@ -81,9 +84,12 @@ func (s *store) create(ctx context.Context, subject caller.Subject, c CreateUnit
 			return Identity{}, fmt.Errorf("%w: %w", ErrRootRefused, err)
 		case errors.Is(err, sql.ErrNoRows):
 			return Identity{}, fmt.Errorf("%w: %w", ErrParentMissing, err)
+		case err != nil:
+			return Identity{}, err
 		}
-		return created, err
-	}, nil)
+		raiseCreated(q, subject, created)
+		return Identity{ID: created.ID, Version: created.Version}, nil
+	}), nil)
 }
 
 type seed struct{ store *store }
@@ -104,11 +110,14 @@ func (s seed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (
 		if err := tx.AddResource(ctx, access.Resource{ID: r.ID, ParentID: r.ParentID, Container: true}); err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
 		}
-		n, err := s.store.seedRow.Exec(ctx, tx.Tx, args)
+		created, err := s.store.seedRows.All(ctx, tx.Tx, args)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
 		}
-		added += int(n)
+		for _, u := range created {
+			UnitCreated.Raise(tx.Events, u.ID, u, event.RaiseOptions{})
+		}
+		added += len(created)
 	}
 	return added, nil
 }

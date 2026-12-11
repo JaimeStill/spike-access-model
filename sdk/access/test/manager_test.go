@@ -115,6 +115,45 @@ func TestManager_RefusesACallerWithoutServiceWideManagementBeforeAnythingElse(t 
 	})
 }
 
+func TestManager_AuthorizesServiceWideManagementAlone(t *testing.T) {
+	eachForm(t, func(t *testing.T, form access.Form) {
+		w, m := managed(t, form)
+		managers := w.subject(t, access.Group, held{"administrator", everywhere})
+		nested := w.subject(t, access.Group)
+		member := w.subject(t, access.Machine)
+		w.join(t, managers, nested)
+		w.join(t, nested, member)
+		resourceManagers := w.subject(t, access.Group, held{"administrator", "library"})
+		resourceMember := w.subject(t, access.Human)
+		w.join(t, resourceManagers, resourceMember)
+		for name, tc := range map[string]struct {
+			caller uuid.UUID
+			want   error
+		}{
+			"a service-wide administrator":                        {w.subject(t, access.Human, held{"administrator", everywhere}), nil},
+			"a member of a service-wide administrators' subgroup": {member, nil},
+			"an ID with no subject":                               {uuid.New(), access.ErrRefused},
+			"a subject with no grant":                             {w.subject(t, access.Human), access.ErrRefused},
+			"a reader of everything":                              {w.subject(t, access.Human, held{"reader", everywhere}), access.ErrRefused},
+			"an administrator of a resource":                      {w.subject(t, access.Human, held{"administrator", "library"}), access.ErrRefused},
+			"a member of a group administering a resource":        {resourceMember, access.ErrRefused},
+		} {
+			t.Run(name, func(t *testing.T) {
+				err := w.run(t, func(tx *sqlate.Tx) error {
+					if err := m.AuthorizeService(t.Context(), tx, tc.caller); !errors.Is(err, tc.want) {
+						t.Errorf("AuthorizeService = %v, want %v", err, tc.want)
+					}
+					_, err := m.Subjects(t.Context(), tx, tc.caller, access.Read{Page: query.Page{Number: 1, Size: 10}})
+					return err
+				})
+				if err != nil {
+					t.Errorf("the transaction after the check: %v", err)
+				}
+			})
+		}
+	})
+}
+
 func TestManager_RefusesAnUnknownKindForAManagerAndLeavesTheTransactionUsable(t *testing.T) {
 	w, m := managed(t, access.Recursive)
 	administrator := w.subject(t, access.Human, held{"administrator", everywhere})

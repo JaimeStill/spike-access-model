@@ -13,7 +13,7 @@ whatever its grants. Creating something gives its creator no grant.
 ## Run it
 
 You need Docker and [mise](https://mise.jdx.dev), activated in your shell. From the repository's
-root, install the tools, start PostgreSQL, and start the service on 127.0.0.1:8085:
+root, install the tools, start PostgreSQL and NATS, and start the service on 127.0.0.1:8085:
 
 ```sh
 mise install
@@ -215,21 +215,24 @@ bin/warden unit create --name Contoso --as "$carol"
 ```
 
 `bin/warden --help` lists the commands. The service's terminal shows a `caller` record for each
-request `warden` sends. [One predicate decides](docs/one-predicate.md) explains how the service
-reaches these answers and what proves them, [Nested groups](docs/nested-groups.md) does the same for
-groups, and [Label sets](docs/label-sets.md) does the same for labels, with Hana changing Payroll's
-labels. [Access management](docs/access-management.md) shows Ivan managing access, and the way
-back from a label nobody holds.
+request `warden` sends. These pages explain how the service reaches these answers and what proves
+them:
+
+- [One predicate decides](docs/one-predicate.md)
+- [Nested groups](docs/nested-groups.md)
+- [Label sets](docs/label-sets.md), where Hana changes Payroll's labels
+- [Access management](docs/access-management.md), where Ivan manages access
+- [Access-change events](docs/access-events.md), where Ivan follows the events
 
 ### Clean up
 
-Stop the service with Ctrl+C, then delete the database and its data:
+Stop the service with Ctrl+C, then delete the PostgreSQL and NATS containers and their data:
 
 ```sh
 mise run db:reset
 ```
 
-`mise run db:down` stops the database and keeps the data.
+`mise run db:down` stops them and keeps their data.
 
 ## Test it
 
@@ -238,7 +241,7 @@ mise run check
 mise run integration
 ```
 
-The check builds, lints, and tests the code, and needs no database. The integration task needs
-Docker: it tests `sdk/access`, and the built `warden` against the built service, on a throwaway
-PostgreSQL, which it removes whether the tests pass or fail. The spike has no CI, so run both
-yourself.
+The check builds, lints, and tests the code, and needs no database or NATS. The integration task
+needs Docker: it tests `sdk/access`, and the built `warden` against the built service, on a
+throwaway PostgreSQL and NATS, which it removes whether the tests pass or fail. The spike has no CI,
+so run both yourself.

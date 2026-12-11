@@ -14,12 +14,14 @@ resource's labels, and giving itself those labels is the way back from a label n
   capability, runs each command in the transaction it is given and each list in the session it is
   given. It names no capability of its own, and no unit or document.
 - **[`sdk/accessweb`](../sdk/accessweb/)** is a thin go-web-sdk layer that imports `sdk/access`,
-  go-web-sdk, sqlate, and the standard library, and no other spike package. It declares the
-  interface it consumes, `accessweb.Manager`, which covers every command and list, and a
-  compile-time assertion proves that `sdk/access`'s `Manager` satisfies it. Its `Routes` takes a
-  `sqlate.Beginner`, a function that returns the caller's ID from a request, the paging limits, and
-  a logger. It opens each command's transaction, and a read-only one for each list, and passes it to
-  the `Manager`.
+  go-core's `event` package, go-web-sdk, sqlate, and the standard library, and no other spike
+  package. It declares the interface it consumes, `accessweb.Manager`, which covers every command
+  and list and the service-wide authority check, and a compile-time assertion proves that
+  `sdk/access`'s `Manager` satisfies it. Its `Routes` takes a `sqlate.Beginner`, a function that
+  returns the caller's ID from a request, the paging limits, a logger, and an optional event
+  recorder with the prefix of its event types. It opens each command's transaction, and a read-only
+  one for each list, and passes it to the `Manager`. With a recorder, each command commits its
+  event in the same transaction, as [Access-change events](access-events.md) describes.
 
 The two are bound for separate repositories. The spike keeps them as packages in this module.
 
@@ -262,5 +264,6 @@ These runs use the default form, `recursive`.
   `spike.document.label` takes one off.
 - **Roles and capabilities stay migrations.** No route adds a role or a capability, or changes what
   a role holds.
-- **A management change emits no event.** The planned `events` task adds one event per
-  access-changing command.
+- **Only a service-wide manager follows the changes.** Each management command emits one event,
+  and only a caller who manages access service-wide may follow them, as
+  [Access-change events](access-events.md) describes.

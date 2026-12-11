@@ -18,23 +18,31 @@ const CallerHeader = "Dev-Subject"
 const timeout = 30 * time.Second
 
 // Client sends requests to one service as one caller. Each request is
-// bounded at 30 seconds and follows no redirect. A request the service
+// bounded at 30 seconds, but for a [Client.Follow], whose wait for the
+// answer alone is, and none follows a redirect. A request the service
 // answers with any status but the one its method expects fails, with a
 // [Refusal] when the answer is a problem document.
 type Client struct {
 	base   *url.URL
 	caller uuid.UUID
 	http   *http.Client
+	stream *http.Client
 }
 
 // New returns a Client that sends to the service at base, as caller. It
 // sends nothing itself.
 func New(base *url.URL, caller uuid.UUID) *Client {
-	return &Client{base: base, caller: caller, http: &http.Client{
-		Timeout:       timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = timeout
+	return &Client{
+		base:   base,
+		caller: caller,
+		http:   &http.Client{Timeout: timeout, CheckRedirect: noRedirect},
+		stream: &http.Client{Transport: transport, CheckRedirect: noRedirect},
+	}
 }
+
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // Identity is the service's answer to a command: the ID of the row the
 // command wrote and the version it left the row at.

@@ -126,6 +126,7 @@ refusals, a change overtaken between its check and its write, and the `400` answ
 | The list shows each label with its set and mode, `[]` for none, and the same `404` as an unknown ID to a caller who can't read the document | `TestLabels_TheListShowsEachLabelWithItsSetAndMode` in the same file |
 | The roles hold the capabilities above | `TestRoles_EachIncludesTheOneBefore` in [`resource_test.go`](../integration/resource_test.go) |
 | A start restores a missing held label, resource label, or label set | `TestSeed_AStartRestoresWhatIsMissing` in [`seed_test.go`](../integration/seed_test.go) |
+| The `demo` data's document labels are put on through the document package's seed, each with its `spike.document.label.added` event, and a start puts back a missing one | `TestSeed_EachRowTheDemoStateAddsEmitsItsCommandsEvent` in the same file |
 | A caller passes a resource only when it passes every set on it, `all` and `any`, as a person and as a machine | `TestScope_PassesAResourceWhenTheCallerPassesEverySetOnIt` in [`labels_test.go`](../sdk/access/test/labels_test.go) |
 | A label blocks a grant on the resource, on its container, on an ancestor, and service-wide, under every capability | `TestScope_ALabelBlocksEveryBranchAndCapability` in the same file |
 | A labeled container blocks nothing beneath it | `TestScope_ALabeledContainerBlocksNothingBeneathIt` in the same file |
@@ -134,7 +135,7 @@ refusals, a change overtaken between its check and its write, and the `400` answ
 | Adding a set, a label, a held label, or a resource label that exists is refused with its own error, a label of a name in use in a missing set is refused as a missing set, and a set keeps its first mode | `TestLabels_RefuseWhatAlreadyExists` in the same file |
 | Every refusal of the four functions, each row that already exists, each missing set, label, subject, or resource, and a bad or absent mode, writes nothing and leaves the transaction usable, with the missing reference refused ahead of the label or row that follows it, under both forms | `TestLabels_EveryRefusalLeavesTheTransactionUsable` in the same file |
 | The two forms share their parameters and differ only in how they find groups | `TestScope_BothFormsShareTheirParametersAndAllButHowTheyFindGroups` in [`access_test.go`](../sdk/access/test/access_test.go) |
-| The `demo` data's label sets, labels, held labels, resource labels, and Hana's grant are added through `sdk/access` | `TestSeed_TheDemoStateLabelsThroughTheStore` in [`data/test/seed_test.go`](../data/test/seed_test.go) |
+| The `demo` data's label sets, labels, held labels, and Hana's grant are added through `sdk/access` | `TestSeed_TheDemoStateLabelsThroughTheStore` in [`data/test/seed_test.go`](../data/test/seed_test.go) |
 | The label routes answer `204` when they change the labels and bind the caller and `spike.document.label`; the list binds `spike.document.read` | `TestLabelChanges_Answer204WhenTheyChangeTheLabels` and `TestLabels_AnswersTheDocumentsLabels` in [`domain/document/test/handler_test.go`](../domain/document/test/handler_test.go) |
 | A malformed ID or label gets `400` before the database, a refusal `404`, and an unknown, included, or not-included label `409`, a change overtaken between the check and the write included | `TestRoutes_RefuseInvalidInputBeforeTheDatabase` and `TestRoutes_MapTheEnginesRefusals` in the same file |
 | No statement over a unit or document leaves out the predicate, the label statements included | `TestStatements_EachOverADomainTableIncludesTheScope` in [`internal/app/test/scope_test.go`](../internal/app/test/scope_test.go) |
@@ -259,8 +260,9 @@ shows each caller's document list with the labels in place.
 
 - **Nothing removes a label set or a label.** A held label and a document's labels can be taken
   off.
-- **A label change emits no event.** The planned `events` task adds one event per access-changing
-  command.
+- **Only a service-wide manager follows label changes.** Each change to a document's labels, and
+  each label-set, label, and held-label command, emits one event, which only a caller who manages
+  access service-wide may follow, as [Access-change events](access-events.md) describes.
 - **Labels aren't inherited.** A label on a unit blocks nothing beneath it, and the API labels
   documents only.
 - **No test runs two transactions against the label functions.** A constraint refuses a row that

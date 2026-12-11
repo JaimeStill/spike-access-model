@@ -13,11 +13,13 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-database/admin"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/spike-access-model/sdk/access"
+	"github.com/JaimeStill/spike-access-model/sdk/accessweb"
 )
 
 var (
@@ -35,13 +37,17 @@ type Seed interface {
 	Key() string
 	// Apply adds each of rows, the state's JSON under Key, with its resource,
 	// leaves what is already there as it is, and returns how many of the
-	// domain's rows it added.
+	// domain's rows it added. For each row it adds, it raises into the
+	// transaction's Events the event of the command that adds such a row,
+	// with no caller extension attribute, and for a row already there none.
 	Apply(ctx context.Context, tx *SeedTx, rows json.RawMessage) (int, error)
 }
 
-// SeedTx is the transaction a state is applied in.
+// SeedTx is the transaction a state is applied in, and the queue of the
+// events it commits with the rows it adds.
 type SeedTx struct {
 	*sqlate.Tx
+	Events *event.Queue
 	seeder *Seeder
 }
 
@@ -55,14 +61,30 @@ func (tx *SeedTx) AddResource(ctx context.Context, resource access.Resource) err
 	return err
 }
 
+// AddResourceLabel adds a label to a resource as access.Store's
+// AddResourceLabel does, unless the resource already includes it, and
+// reports whether it added it.
+func (tx *SeedTx) AddResourceLabel(ctx context.Context, label access.ResourceLabel) (bool, error) {
+	s := tx.seeder
+	args := query.Args{"resource_id": label.ResourceID.String(), "label": label.Label}
+	n, err := addMissing(ctx, tx.Tx, s.hasResourceLabel, args, func() error {
+		return s.access.AddResourceLabel(ctx, tx.Tx, label)
+	})
+	return n == 1, err
+}
+
 // Seeder applies the named states, each a file under seeds/, and is the
 // admin service's Seeder. A state holds subjects, groups among them,
-// memberships, grants, label sets, labels, and the labels subjects hold and
-// resources include, which the Seeder adds through sdk/access, so the group
-// closure is kept, and each domain's rows, which the domain's [Seed] adds.
+// memberships, grants, label sets, labels, and the labels subjects hold,
+// which the Seeder adds through sdk/access, so the group closure is kept,
+// and each domain's rows, which the domain's [Seed] adds. Each row the
+// Seeder adds commits the event of the management command that adds such
+// a row, of its [accessweb.Kinds], in the seed's transaction.
 type Seeder struct {
 	db               *Database
 	access           *access.Store
+	events           *Recorder
+	kinds            accessweb.Kinds
 	seeds            []Seed
 	lock             query.Statement
 	hasSubject       query.Rows[int64]
@@ -76,14 +98,16 @@ type Seeder struct {
 }
 
 // NewSeeder builds the Seeder over the domains' seeds, in the order their
-// tables depend on each other, and registers its own statements for the
-// startup check. It performs no I/O.
-func NewSeeder(db *Database, store *access.Store, seeds ...Seed) *Seeder {
+// tables depend on each other, emitting through events with kinds, and
+// registers its own statements for the startup check. It performs no I/O.
+func NewSeeder(db *Database, store *access.Store, events *Recorder, kinds accessweb.Kinds, seeds ...Seed) *Seeder {
 	stmts := db.Catalog.MustCompile(seedStatements, "statements", db.Dialect())
 	db.Register("seed", stmts)
 	return &Seeder{
 		db:               db,
 		access:           store,
+		events:           events,
+		kinds:            kinds,
 		seeds:            seeds,
 		lock:             stmts.Statement("lock"),
 		hasSubject:       stmts.Statement("has_subject").Scan(query.Scalar[int64]),
@@ -115,18 +139,19 @@ func (s *Seeder) States() []string {
 }
 
 // Seed applies the named state in one transaction, which a failure rolls
-// back: the subjects, the memberships, each domain's rows, the label sets,
-// the labels, the labels subjects hold and resources include, then the grants.
-// It adds what is missing, leaves every existing row as it is, and returns
-// how many rows it added under each key. Instances that seed at once take turns. A name with
-// no file is admin.ErrUnknownState, and a key nothing reads is an error;
-// both are refused before any I/O.
+// back: the subjects, the memberships, the label sets, the labels, the
+// labels subjects hold, each domain's rows, then the grants. It adds what is
+// missing, leaves every existing row as it is, and returns how many rows it
+// added under each key; it commits one event for each row it adds, in the
+// order it adds them, and none for a row already there. Instances that seed
+// at once take turns. A name with no file is admin.ErrUnknownState, and a
+// key nothing reads is an error; both are refused before any I/O.
 func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
 	state, err := s.read(name)
 	if err != nil {
 		return nil, err
 	}
-	return s.db.Transact(ctx, func(tx *sqlate.Tx) (admin.Seeded, error) {
+	return s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (admin.Seeded, error) {
 		if _, err := s.lock.Exec(ctx, tx, query.Args{"name": "seed"}); err != nil {
 			return nil, err
 		}
@@ -136,21 +161,21 @@ func (s *Seeder) Seed(ctx context.Context, name string) (admin.Seeded, error) {
 			if !ok {
 				continue
 			}
-			n, err := part.Apply(ctx, &SeedTx{Tx: tx, seeder: s}, rows)
+			n, err := part.Apply(ctx, &SeedTx{Tx: tx, Events: q, seeder: s}, rows)
 			if err != nil {
 				return nil, fmt.Errorf("%s %s: %w", name, part.Key(), err)
 			}
 			added[part.Key()] = n
 		}
 		return added, nil
-	}, nil)
+	}), nil)
 }
 
 func (s *Seeder) parts() []Seed {
 	return slices.Concat(
-		[]Seed{subjects{}, memberships{}},
+		[]Seed{subjects{}, memberships{}, labelSets{}, labels{}, subjectLabels{}},
 		s.seeds,
-		[]Seed{labelSets{}, labels{}, subjectLabels{}, resourceLabels{}, grants{}},
+		[]Seed{grants{}},
 	)
 }
 
@@ -207,6 +232,9 @@ func (subjects) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
 		}
+		if n == 1 {
+			raise(tx, s.kinds.SubjectCreated, r.ID.String(), accessweb.Subject{ID: r.ID, Kind: string(r.Kind)})
+		}
 		added += n
 	}
 	return added, nil
@@ -232,6 +260,9 @@ func (memberships) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (
 		})
 		if err != nil {
 			return 0, fmt.Errorf("%s in %s: %w", r.MemberID, r.GroupID, err)
+		}
+		if n == 1 {
+			raise(tx, s.kinds.MembershipAdded, r.GroupID.String(), accessweb.Membership{GroupID: r.GroupID, MemberID: r.MemberID})
 		}
 		added += n
 	}
@@ -263,6 +294,9 @@ func (grants) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, 
 		if err != nil {
 			return 0, fmt.Errorf("%s to %s: %w", r.Role, r.SubjectID, err)
 		}
+		if n == 1 {
+			raise(tx, s.kinds.GrantAdded, r.SubjectID.String(), accessweb.Grant{SubjectID: r.SubjectID, Role: r.Role, ResourceID: r.ResourceID})
+		}
 		added += n
 	}
 	return added, nil
@@ -288,6 +322,9 @@ func (labelSets) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (in
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Name, err)
 		}
+		if n == 1 {
+			raise(tx, s.kinds.LabelSetCreated, r.Name, accessweb.LabelSet{Name: r.Name, Mode: string(r.Mode)})
+		}
 		added += n
 	}
 	return added, nil
@@ -312,6 +349,9 @@ func (labels) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, 
 		})
 		if err != nil {
 			return 0, fmt.Errorf("%s in %s: %w", r.Name, r.Set, err)
+		}
+		if n == 1 {
+			raise(tx, s.kinds.LabelCreated, r.Name, accessweb.Label{Name: r.Name, Set: r.Set})
 		}
 		added += n
 	}
@@ -339,31 +379,8 @@ func (subjectLabels) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage)
 		if err != nil {
 			return 0, fmt.Errorf("%s to %s: %w", r.Label, r.SubjectID, err)
 		}
-		added += n
-	}
-	return added, nil
-}
-
-type resourceLabels struct{}
-
-func (resourceLabels) Key() string { return "resource_labels" }
-
-func (resourceLabels) Apply(ctx context.Context, tx *SeedTx, raw json.RawMessage) (int, error) {
-	rows, err := SeedRows[struct {
-		ResourceID uuid.UUID `json:"resource_id"`
-		Label      string    `json:"label"`
-	}](raw)
-	if err != nil {
-		return 0, err
-	}
-	s, added := tx.seeder, 0
-	for _, r := range rows {
-		args := query.Args{"resource_id": r.ResourceID.String(), "label": r.Label}
-		n, err := addMissing(ctx, tx.Tx, s.hasResourceLabel, args, func() error {
-			return s.access.AddResourceLabel(ctx, tx.Tx, access.ResourceLabel{ResourceID: r.ResourceID, Label: r.Label})
-		})
-		if err != nil {
-			return 0, fmt.Errorf("%s on %s: %w", r.Label, r.ResourceID, err)
+		if n == 1 {
+			raise(tx, s.kinds.HeldLabelGiven, r.SubjectID.String(), accessweb.HeldLabel{SubjectID: r.SubjectID, Label: r.Label})
 		}
 		added += n
 	}
@@ -379,4 +396,8 @@ func addMissing(ctx context.Context, tx *sqlate.Tx, has query.Rows[int64], args 
 		return 0, err
 	}
 	return 1, nil
+}
+
+func raise[T any](tx *SeedTx, kind event.EventKind[T], subject string, data T) {
+	kind.Raise(tx.Events, subject, data, event.RaiseOptions{})
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/migrate"
@@ -23,7 +24,10 @@ func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 	s := startWithOperator(t, db)
 
 	ready := webtest.Decode[readiness](t, s.Client().Get(t, web.ReadyPath), http.StatusOK)
-	want := []check{{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "schema", Ready: true}}
+	want := []check{
+		{Name: "lifecycle", Ready: true}, {Name: "database", Ready: true}, {Name: "broker", Ready: true},
+		{Name: "schema", Ready: true}, {Name: "relay", Ready: true},
+	}
 	if !slices.Equal(ready.Checks, want) {
 		t.Errorf("readiness checks = %+v, want %+v", ready.Checks, want)
 	}
@@ -34,7 +38,12 @@ func TestSchema_EmptyDatabaseMigratesBeforeReady(t *testing.T) {
 
 func wantEveryMigration(t *testing.T, db *pgtest.Database) {
 	t.Helper()
+	messaging, err := msgpg.Migrations()
+	if err != nil {
+		t.Fatalf("the messaging migrations: %v", err)
+	}
 	for table, want := range map[string]int{
+		msgpg.Table:          len(messaging.Migrations),
 		access.Table:         len(access.Migrations().Migrations),
 		migrate.DefaultTable: len(data.Migrations().Migrations),
 	} {

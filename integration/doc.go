@@ -8,6 +8,7 @@
 //   - [Main] is the suite's TestMain: it builds cmd/server once per run.
 //   - [Database] makes a throwaway database on the server [DSNEnv] names;
 //     [DatabasePrefix] begins its name.
+//   - [NATSEnv] names the NATS server every service process connects to.
 //   - [Options] holds the database one service process runs on and the
 //     APP_* overrides it adds.
 //   - [Start] runs the service on a reserved port and returns once it is
@@ -18,7 +19,9 @@
 //   - [Service] is one running process: [Service.URL] and
 //     [Service.Client] reach it, and the embedded processtest.Process stops
 //     it and reads its output and exit code.
-//   - [Service.Warden] runs the CLI, tools/warden, once against it.
+//   - [Service.Warden] runs the CLI, tools/warden, once against it, and
+//     [Service.Follow] runs its events command until it prints the line a
+//     test waits for.
 //
 // The harness is untagged, so the check's build compiles it; the suite files
 // have the integration tag.

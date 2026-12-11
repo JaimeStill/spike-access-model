@@ -189,3 +189,66 @@ func TestSeed_TheEnvironmentNamesTheState(t *testing.T) {
 		}
 	}
 }
+
+const outboxed = `SELECT concat_ws(' ', header->'ce-type'->>0, header->'ce-subject'->>0, convert_from(data, 'UTF8'), (header ? 'ce-caller')::text)
+FROM messaging_outbox ORDER BY seq`
+
+func outboxTypes(rows []string) map[string]int {
+	out := map[string]int{}
+	for _, row := range rows {
+		typ, _, _ := strings.Cut(row, " ")
+		out[typ]++
+	}
+	return out
+}
+
+func TestSeed_EachRowTheDemoStateAddsEmitsItsCommandsEvent(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, local(db))
+
+	rows := texts(t, db, outboxed)
+	want := map[string]int{
+		"spike.access.subject.created": 15, "spike.access.membership.added": 7, "spike.access.label_set.created": 2,
+		"spike.access.label.created": 4, "spike.access.held_label.given": 8, "spike.unit.created": 5,
+		"spike.document.created": 6, "spike.document.label.added": 4, "spike.access.grant.added": 13,
+	}
+	if got := outboxTypes(rows); !maps.Equal(got, want) {
+		t.Errorf("outbox = %v, want one event per seeded row, %v", got, want)
+	}
+	for _, row := range []string{
+		"spike.access.subject.created " + alice + ` {"id":"` + alice + `","kind":"human"} false`,
+		"spike.unit.created " + northwind + ` {"id":"` + northwind + `","parent_id":null,"name":"Northwind","version":1} false`,
+		"spike.document.created " + budget + ` {"id":"` + budget + `","unit_id":"` + finance + `","title":"Budget","version":1} false`,
+		"spike.document.label.added " + payroll + ` {"document_id":"` + payroll + `","label":"hr"} false`,
+		"spike.access.grant.added " + ivan + ` {"subject_id":"` + ivan + `","role":"administrator","resource_id":null} false`,
+	} {
+		if !slices.Contains(rows, row) {
+			t.Errorf("outbox = %q, want %q", rows, row)
+		}
+	}
+	for _, row := range rows {
+		if !strings.HasSuffix(row, " false") {
+			t.Errorf("outbox row %q carries a caller, want none", row)
+		}
+	}
+
+	w := &terminal{db: db, service: s}
+	w.follow(t, func(e followed) bool { return is("spike.access.subject.created", alice)(e) && e.Caller == "" },
+		"--type", "spike.access.subject.created")
+	stop(t, s)
+
+	stop(t, integration.Start(t, local(db)))
+	if got := texts(t, db, outboxed); !slices.Equal(got, rows) {
+		t.Errorf("outbox after another start = %d rows, want the %d it held, none for a row already there", len(got), len(rows))
+	}
+
+	if _, err := db.Pool.Exec("DELETE FROM access_resource_label WHERE resource_id = '" + runbook + "' AND label = 'emea'"); err != nil {
+		t.Fatal(err)
+	}
+	stop(t, integration.Start(t, local(db)))
+	restored := texts(t, db, outboxed)
+	added := "spike.document.label.added " + runbook + ` {"document_id":"` + runbook + `","label":"emea"} false`
+	if len(restored) != len(rows)+1 || restored[len(rows)] != added {
+		t.Errorf("outbox after restoring a label = %q, want %q added", restored[len(rows):], added)
+	}
+}

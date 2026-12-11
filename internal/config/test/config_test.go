@@ -51,6 +51,44 @@ func TestConfig_FinalizeDefaults(t *testing.T) {
 	if got := cfg.Server.Addr(); got != "127.0.0.1:8085" {
 		t.Errorf("Server.Addr() = %s, want 127.0.0.1:8085", got)
 	}
+	if cfg.Messaging.Source != "spike" {
+		t.Errorf("Messaging.Source = %q, want spike", cfg.Messaging.Source)
+	}
+	if n := cfg.NATS; n.Stream != "SPIKE" || n.Prefix != config.EventPrefix || n.Owner == nil || !*n.Owner || n.MaxAge != 0 {
+		t.Errorf("NATS = %+v, want the owned stream SPIKE under %s, keeping every event", n, config.EventPrefix)
+	}
+}
+
+func TestConfig_FinalizeKeepsASetMessagingBlock(t *testing.T) {
+	cfg := configtest.Minimal()
+	cfg.Messaging.Source = "elsewhere"
+	cfg.NATS.Stream = "OTHER"
+	cfg.NATS.Prefix = "other"
+	cfg.NATS.Owner = new(false)
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.Messaging.Source != "elsewhere" || cfg.NATS.Stream != "OTHER" || cfg.NATS.Prefix != "other" || *cfg.NATS.Owner {
+		t.Errorf("Messaging = %+v, NATS = %+v, want the values set kept", cfg.Messaging, cfg.NATS)
+	}
+}
+
+func TestConfig_FinalizeRefusesAnInvalidMessagingBlock(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(*config.Config)
+		want string
+	}{
+		"a relay poll":      {func(c *config.Config) { c.Messaging.RelayPoll = libconfig.Duration(-time.Second) }, "messaging: relay_poll must be positive"},
+		"a NATS credential": {func(c *config.Config) { c.NATS.User = "app" }, "nats: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := configtest.Minimal()
+			tc.set(cfg)
+			if err := cfg.Finalize(""); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Finalize = %v, want an error containing %q", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestConfig_FinalizeReadsEnvUnderPrefix(t *testing.T) {

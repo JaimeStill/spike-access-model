@@ -3,6 +3,7 @@ package integration
 import (
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,6 +21,11 @@ const (
 
 	// DatabasePrefix begins the name of every database the suite makes.
 	DatabasePrefix = "access"
+
+	// NATSEnv names the environment variable that holds the URL of the NATS
+	// server every service the suite runs connects to. The integration task
+	// sets it.
+	NATSEnv = "ACCESS_INTEGRATION_NATS"
 )
 
 // Main is the suite's TestMain: it builds cmd/server once, with the race
@@ -105,6 +111,10 @@ func environment(t testing.TB, opts Options, addr string) []string {
 	}
 	password, _ := dsn.User.Password()
 	host, port, _ := net.SplitHostPort(addr)
+	nats := os.Getenv(NATSEnv)
+	if nats == "" {
+		t.Fatalf("%s is not set: run the suite through mise run integration", NATSEnv)
+	}
 	env := []string{
 		"APP_ENV=",
 		"APP_ADMIN_SEED=",
@@ -118,6 +128,7 @@ func environment(t testing.TB, opts Options, addr string) []string {
 		"APP_DATABASE_NAME=" + strings.TrimPrefix(dsn.Path, "/"),
 		"APP_DATABASE_USER=" + dsn.User.Username(),
 		"APP_DATABASE_PASSWORD=" + password,
+		"APP_NATS_URL=" + nats,
 	}
 	return append(env, opts.Env...)
 }

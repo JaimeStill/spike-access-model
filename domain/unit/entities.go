@@ -46,6 +46,17 @@ type Identity struct {
 	Version int64  `json:"version"`
 }
 
+// UnitData is the data of [UnitCreated]: the unit as the command stored it,
+// its stored fields alone, without the read model's timestamps. ParentID is
+// nil at a root. The json tags are the event's contract and the scan
+// contract.
+type UnitData struct {
+	ID       string  `json:"id"`
+	ParentID *string `json:"parent_id"`
+	Name     string  `json:"name"`
+	Version  int64   `json:"version"`
+}
+
 type seededUnit struct {
 	ID       uuid.UUID  `json:"id"`
 	ParentID *uuid.UUID `json:"parent_id"`

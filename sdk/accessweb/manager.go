@@ -10,7 +10,9 @@ import (
 	"github.com/JaimeStill/spike-access-model/sdk/access"
 )
 
-// Manager is every management command and list the routes serve. A command
+// Manager is every management command and list the routes serve, and the
+// service-wide authority check, which a service's own routes that need
+// management authority, such as an event follow, run alone. A command
 // runs in the transaction the route opens for it, and a list in the
 // read-only one the route opens for it; caller is the ID the route's caller
 // function returned. A command refuses a caller who may not manage with
@@ -73,6 +75,9 @@ type Manager interface {
 	// directly that caller may list; a read it refuses unwraps to
 	// query.ErrDirectives.
 	SubjectLabels(ctx context.Context, s sqlate.Session, caller, subject uuid.UUID, read access.Read) (query.Collection[access.Label], error)
+	// AuthorizeService refuses a caller who doesn't hold the management
+	// capability service-wide with access.ErrRefused, and writes nothing.
+	AuthorizeService(ctx context.Context, s sqlate.Session, caller uuid.UUID) error
 }
 
 var _ Manager = (*access.Manager)(nil)

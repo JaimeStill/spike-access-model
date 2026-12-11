@@ -146,12 +146,23 @@ func (f *fake) SubjectLabels(_ context.Context, s sqlate.Session, caller, subjec
 	return f.labels, f.err
 }
 
+func (f *fake) AuthorizeService(_ context.Context, _ sqlate.Session, caller uuid.UUID) error {
+	f.calls++
+	f.caller = caller
+	return f.err
+}
+
 type server struct {
 	handler http.Handler
 	db      *sqltest.Recorder
 }
 
 func serve(t *testing.T, m accessweb.Manager, caller func(*http.Request) (uuid.UUID, error)) server {
+	t.Helper()
+	return serveEmitting(t, m, caller, nil)
+}
+
+func serveEmitting(t *testing.T, m accessweb.Manager, caller func(*http.Request) (uuid.UUID, error), events *accessweb.Recorder) server {
 	t.Helper()
 	pool, rec := sqltest.Open(t)
 	api := web.NewGroup("/api")
@@ -161,6 +172,8 @@ func serve(t *testing.T, m accessweb.Manager, caller func(*http.Request) (uuid.U
 		Caller:   caller,
 		Limits:   web.Limits{DefaultSize: 20, MaxSize: 100, Cursor: true},
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Recorder: events,
+		Prefix:   prefix,
 	}).Groups() {
 		api.Mount(g)
 	}

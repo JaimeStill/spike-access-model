@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"uuid"
 
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
@@ -31,10 +32,12 @@ var files embed.FS
 type store struct {
 	db          *data.Database
 	resources   *access.Store
+	events      *Recorder
 	stmts       *query.Statements
 	view        query.Projection[Document]
-	createRows  query.Rows[Identity]
-	seedRow     query.Statement
+	createRows  query.Rows[DocumentData]
+	storedRows  query.Rows[DocumentData]
+	seedRows    query.Rows[DocumentData]
 	renameGuard query.Guard
 	addLabel    query.Statement
 	removeLabel query.Statement
@@ -42,15 +45,17 @@ type store struct {
 	labels      query.Rows[Label]
 }
 
-func newStore(db *data.Database, resources *access.Store) *store {
+func newStore(db *data.Database, resources *access.Store, events *Recorder) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	s := &store{
 		db:          db,
 		resources:   resources,
+		events:      events,
 		stmts:       stmts,
 		view:        stmts.Statement("document_view").Project(query.Scanner[Document]()),
-		createRows:  stmts.Statement("create").Scan(query.Scanner[Identity]()),
-		seedRow:     stmts.Statement("seed"),
+		createRows:  stmts.Statement("create").Scan(query.Scanner[DocumentData]()),
+		storedRows:  stmts.Statement("stored").Scan(query.Scanner[DocumentData]()),
+		seedRows:    stmts.Statement("seed").Scan(query.Scanner[DocumentData]()),
 		renameGuard: stmts.Statement("rename").Guarded(stmts.Statement("version"), "version"),
 		addLabel:    stmts.Statement("add_label"),
 		removeLabel: stmts.Statement("remove_label"),
@@ -77,7 +82,7 @@ func (s *store) find(ctx context.Context, subject caller.Subject, id string) (Do
 func (s *store) create(ctx context.Context, subject caller.Subject, c CreateDocument) (Identity, error) {
 	id := uuid.NewV7()
 	args := data.Scope(subject, createCapability).With("id", id.String()).With("title", c.Title)
-	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Identity, error) {
+	return s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Identity, error) {
 		err := s.resources.AddResource(ctx, tx, access.Resource{ID: id, ParentID: c.UnitID})
 		if errors.Is(err, access.ErrParentRefused) {
 			return Identity{}, fmt.Errorf("%w: %w", ErrUnitMissing, err)
@@ -89,20 +94,31 @@ func (s *store) create(ctx context.Context, subject caller.Subject, c CreateDocu
 		if errors.Is(err, sql.ErrNoRows) {
 			return Identity{}, fmt.Errorf("%w: %w", ErrUnitMissing, err)
 		}
-		return created, err
-	}, nil)
+		if err != nil {
+			return Identity{}, err
+		}
+		raiseDocument(q, DocumentCreated, subject, created)
+		return Identity{ID: created.ID, Version: created.Version}, nil
+	}), nil)
 }
 
 func (s *store) rename(ctx context.Context, subject caller.Subject, id string, version int64, r RenameDocument) (Identity, error) {
 	args := data.Scope(subject, renameCapability).With("id", id).With("title", r.Title)
-	v, err := s.renameGuard.Run(ctx, s.db, version, args)
-	if errors.Is(err, query.ErrRefused) {
-		return Identity{}, fmt.Errorf("%w: %w", sql.ErrNoRows, err)
-	}
-	if err != nil {
-		return Identity{}, err
-	}
-	return Identity{ID: id, Version: v}, nil
+	return s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Identity, error) {
+		v, err := s.renameGuard.Run(ctx, tx, version, args)
+		if errors.Is(err, query.ErrRefused) {
+			return Identity{}, fmt.Errorf("%w: %w", sql.ErrNoRows, err)
+		}
+		if err != nil {
+			return Identity{}, err
+		}
+		renamed, err := s.storedRows.One(ctx, tx, args)
+		if err != nil {
+			return Identity{}, fmt.Errorf("the document %s after its rename: %w", id, err)
+		}
+		raiseDocument(q, DocumentRenamed, subject, renamed)
+		return Identity{ID: id, Version: v}, nil
+	}), nil)
 }
 
 type labelState struct {
@@ -112,25 +128,32 @@ type labelState struct {
 
 func (s *store) changeLabel(ctx context.Context, subject caller.Subject, id, label string, adding bool) error {
 	args := data.Scope(subject, labelCapability).With("id", id).With("label", label)
-	change, unchanged := s.removeLabel, ErrLabelNotIncluded
+	change, unchanged, kind := s.removeLabel, ErrLabelNotIncluded, LabelRemoved
 	if adding {
-		change, unchanged = s.addLabel, ErrLabelIncluded
+		change, unchanged, kind = s.addLabel, ErrLabelIncluded, LabelAdded
 	}
-	if err := s.checkLabel(ctx, args, adding); err != nil {
-		return err
-	}
-	n, err := change.Exec(ctx, s.db, args)
-	if errors.Is(err, sqlate.ErrUniqueViolation) || err == nil && n == 0 {
-		if err := s.checkLabel(ctx, args, adding); err != nil {
-			return err
+	_, err := s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if err := s.checkLabel(ctx, tx, args, adding); err != nil {
+			return struct{}{}, err
 		}
-		return unchanged
-	}
+		n, err := change.Exec(ctx, tx, args)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if n == 0 {
+			if err := s.checkLabel(ctx, tx, args, adding); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, unchanged
+		}
+		raiseLabel(q, kind, subject, LabelData{DocumentID: id, Label: label})
+		return struct{}{}, nil
+	}), nil)
 	return err
 }
 
-func (s *store) checkLabel(ctx context.Context, args query.Args, adding bool) error {
-	state, err := s.labelState.One(ctx, s.db, args)
+func (s *store) checkLabel(ctx context.Context, tx *sqlate.Tx, args query.Args, adding bool) error {
+	state, err := s.labelState.One(ctx, tx, args)
 	switch {
 	case err != nil:
 		return err
@@ -171,11 +194,37 @@ func (s seed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (
 		if err := tx.AddResource(ctx, access.Resource{ID: r.ID, ParentID: &r.UnitID}); err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Title, err)
 		}
-		n, err := s.store.seedRow.Exec(ctx, tx.Tx, args)
+		created, err := s.store.seedRows.All(ctx, tx.Tx, args)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", r.Title, err)
 		}
-		added += int(n)
+		for _, d := range created {
+			DocumentCreated.Raise(tx.Events, d.ID, d, event.RaiseOptions{})
+		}
+		added += len(created)
+	}
+	return added, nil
+}
+
+type labelSeed struct{}
+
+func (labelSeed) Key() string { return "document_labels" }
+
+func (labelSeed) Apply(ctx context.Context, tx *data.SeedTx, raw json.RawMessage) (int, error) {
+	rows, err := data.SeedRows[seededLabel](raw)
+	if err != nil {
+		return 0, err
+	}
+	added := 0
+	for _, r := range rows {
+		ok, err := tx.AddResourceLabel(ctx, access.ResourceLabel{ResourceID: r.DocumentID, Label: r.Label})
+		if err != nil {
+			return 0, fmt.Errorf("%s on %s: %w", r.Label, r.DocumentID, err)
+		}
+		if ok {
+			LabelAdded.Raise(tx.Events, r.DocumentID.String(), LabelData{DocumentID: r.DocumentID.String(), Label: r.Label}, event.RaiseOptions{})
+			added++
+		}
 	}
 	return added, nil
 }

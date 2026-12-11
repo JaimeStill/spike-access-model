@@ -20,6 +20,9 @@
       "sslmode": "disable"
     }
   },
+  "nats": {
+    "url": "nats://127.0.0.1:4244"
+  },
   "reads": {
     "default_size": 20,
     "max_size": 100

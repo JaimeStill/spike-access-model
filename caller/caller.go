@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"uuid"
 
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-web-sdk"
 )
 
@@ -15,11 +16,21 @@ import (
 // RFC 9110 section 15.5.2 requires.
 const Header = "Dev-Subject"
 
+// Extension is the name of the CloudEvents extension attribute that carries
+// the ID of the caller whose command raised an event.
+const Extension = "caller"
+
 // Subject is who a request is for: the ID its [Header] holds and nothing
 // looked up about it, so it may name no subject sdk/access knows. It is its
 // own type so that no document's or unit's ID passes for it.
 type Subject struct {
 	ID uuid.UUID
+}
+
+// Raised returns the options that raise an event for s's command: the
+// [Extension] attribute set to its ID, in canonical form.
+func (s Subject) Raised() event.RaiseOptions {
+	return event.RaiseOptions{Extensions: map[string]string{Extension: s.ID.String()}}
 }
 
 type contextKey struct{}

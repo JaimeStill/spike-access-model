@@ -11,7 +11,7 @@
 3. [x] groups
 4. [x] labels
 5. [x] management
-6. [ ] events
+6. [x] events
 7. [ ] sharing
 8. [ ] dataset
 9. [ ] measurement
@@ -49,18 +49,24 @@
 - labels: every command validates before it writes, and adding a row that already exists fails validation with its own error, never a silent no-op; `sharing` follows it.
 - labels: `labeler` and `operator` hold `spike.document.label`, and `editor` and the roles `sharing` gives `share` don't, so a sharer can't remove a blocking label; a labeler needn't hold a label to change it.
 - labels: a labeler can add a label no caller holds and hide a document from every caller, the service-wide operator included, because labels block every capability and a labeler needn't hold a label; the held-label routes are the way back (`management` below); `answer` reports it.
-- labels: the document-label routes and the management routes emit nothing until `events`.
-- labels: `events` is its own task after `management` and before `sharing`: the management route group and the service's access-changing routes emit one event per command through go-messaging's outbox in the command's transaction, for listening clients; sdk/access emits nothing; meets `auth-strategy.md` §9.
 - labels: in the `spicedb` version SpiceDB alone holds grants, memberships, and labels, written by the service's own management routes and never managed directly; only resource containment is written to both stores; it measures that write and lists and totals through LookupResources; rejected SpiceDB as a copy following events, which builds in the dual write; `answer` reports that access management stays per service either way.
-- labels: access-change events keep one contract whichever store holds access data: the SQL engine emits them through go-messaging's outbox in the command's transaction, and the `spicedb` version emits the same events from a relay that follows SpiceDB's Watch API, so only committed changes emit and none is lost; rejected emitting from the route after a SpiceDB write, which loses the event on a crash between the two; `management` keeps its writes behind one boundary that `spicedb` can swap.
+- labels: access-change events keep one contract whichever store holds access data: the SQL engine emits them through go-messaging's outbox in the command's transaction, and the `spicedb` version emits the same events from a relay that follows SpiceDB's Watch API, so only committed changes emit and none is lost; rejected emitting from the route after a SpiceDB write, which loses the event on a crash between the two.
 - management: `sdk/access` and `sdk/accessweb` are bound for separate repositories: `sdk/access` holds the reusable management infrastructure on the standard library and sqlate, and `sdk/accessweb` is a thin go-web-sdk layer importing no spike package; the topology has no category for a repository importing both an application SDK and an infrastructure library; `answer` reports the split to the intake.
 - management: `sdk/accessweb` declares the boundary interface, covering every management command and list; `sdk/access`'s management type implements it, and `spicedb` implements it again with SpiceDB answering the lists.
-- management: `sdk/accessweb` opens each command's transaction and passes it to the boundary, so `events` writes the outbox row there; the SpiceDB implementation uses it only for containment.
+- management: the SpiceDB implementation of the boundary uses the transaction `sdk/accessweb` opens for each command only for containment.
 - management: a fixed service resource in `sdk/access`, checked through `access.scope`, decides service-wide authority for what isn't a resource, and can't take a grant or a label; `measurement` times the check with the root unit create.
 - management: one management capability, named by the service and passed in (`spike.access.manage` here), held by the role `administrator` alone; `sdk/access` names no capability; `dataset` and `spicedb` model the role.
 - management: a refused manager gets 404 on a grant route naming a resource and 403 on service-wide routes; conflicts get 409 only for a caller who may manage the target; lists refuse with an empty page; `sharing` follows the 404 rule.
 - management: labels block the management capability as they block every capability, with no exception, so a service-wide administrator sees and changes the grants on a labeled resource only while it holds the resource's labels; the way back is the held-label routes, through which it gives itself or a labeler those labels; service-wide management is never blocked, because the service resource takes no label; rejected an override route; `answer` reports it.
 - management: management removes grants, memberships, and held labels and deletes no subject, group, label set, or label; rejected deletes, for their cascades; removing an absent row is refused.
 - management: subjects are created with a UUIDv7 the service generates, in all three kinds, so `spicedb` and warden create callers through the routes.
+- events: `sharing`'s share and revoke each emit one event in their transaction, as every state-changing command does (coordinator `messaging.md`).
+- events: listeners follow `GET /api/access-events`; rejected NATS over WebSocket, which makes clients NATS clients outside the service's authorization.
+- events: only a service-wide manager may follow; `answer` reports that no per-caller feed of changes exists.
+- events: the service exits at startup when NATS is unreachable, because go-messaging's broker fails its start; while it runs, the broker reports not ready and the relay catches up; the architect narrowed behavior 9 to a running service.
+- events: the service mounts no admin reset, so the reset event is wired as go-database's `OnReset` hook and only unit-tested.
+- events: the seed key `resource_labels` became `document_labels`, which the document package seeds after labels; `dataset`'s bulk load keeps that order and emits nothing for rows it loads without the seeder.
+- events: a management event's data comes from the command's validated input, which equals the stored row; rejected reading each row back, which adds a query to every command `measurement` times.
+- events: every integration service shares the JetStream stream `SPIKE`, so an event test matches on IDs it created; `sharing`'s tests follow it.
 
 ## Pending edits
