@@ -7,11 +7,9 @@
 //     and [Service.Seed] and [Service.LabelSeed], its parts of the named
 //     states.
 //   - [Sharer]: the share and revoke commands [Service.Share] and
-//     [Service.Revoke] run, sdk/access's Manager, and [ShareCapability],
-//     the capability they need on the document. A share and a revoke emit
-//     the management routes' grant events, sdk/accessweb's Grant, and
-//     answer sdk/access's refusals: 404 for a caller who may not share,
-//     403 for a role a sharer may not give, and 409 for a conflict.
+//     [Service.Revoke] run, sdk/access's Manager.
+//   - [ShareCapability]: the capability a share and a revoke need on the
+//     document.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Document]: the read shape, and [Label], a label on a document.
 //   - [CreateDocument] and [RenameDocument]: the commands' inputs, which

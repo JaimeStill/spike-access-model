@@ -20,6 +20,11 @@ type Service struct {
 	store *store
 }
 
+// ShareCapability is the capability a share and a revoke need on the
+// document, which the composition root names to the [Sharer] as its share
+// capability.
+const ShareCapability = "spike.document.share"
+
 // Sharer runs the share commands on a resource in the transaction the
 // service opens for them: sdk/access's Manager, which sdk/accessweb's
 // Manager declares. Each refuses a caller who doesn't hold the share

@@ -27,11 +27,6 @@ const (
 	labelCapability  = "spike.document.label"
 )
 
-// ShareCapability is the capability a share and a revoke need on the
-// document, which the composition root names to the [Sharer] as its share
-// capability.
-const ShareCapability = "spike.document.share"
-
 //go:embed statements/*.sql
 var files embed.FS
 

@@ -32,9 +32,9 @@ type handler struct {
 // revoke answers 404 for an ID that names no document and for a caller who
 // may not share it, 403 for a role a sharer may not give or take, and 409
 // for a subject that does not exist, a grant it already holds, or one it
-// does not hold. limits is the list's paging
-// policy, and logger records the cause of every 5xx the group sends. The
-// group needs caller.Require in front of it.
+// does not hold. limits is the list's paging policy, and logger records the
+// cause of every 5xx the group sends. The group needs caller.Require in
+// front of it.
 func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, limits: limits}
 	g := web.NewGroup("/documents")

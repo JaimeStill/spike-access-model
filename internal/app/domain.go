@@ -18,7 +18,6 @@ import (
 
 const (
 	manageCapability = "spike.access.manage"
-	shareCapability  = document.ShareCapability
 	managementEvents = config.EventPrefix + ".access"
 )
 
@@ -39,7 +38,7 @@ func (n *Nodes) newDocument(s *graph.Scope) (*document.Service, error) {
 }
 
 func (n *Nodes) newManagement(s *graph.Scope) (*access.Manager, error) {
-	return access.NewManager(s.Use(n.Access), manageCapability, shareCapability, shareableRoles), nil
+	return access.NewManager(s.Use(n.Access), manageCapability, document.ShareCapability, shareableRoles), nil
 }
 
 func callerID(r *http.Request) (uuid.UUID, error) {
