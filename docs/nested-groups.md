@@ -196,7 +196,7 @@ renamed document 5eed0003-0000-4000-8000-000000000004, now at version 3
 ## Limits
 
 - **The cost of each form isn't covered here.** Both forms give the same answers. Which one reads
-  faster, and what a membership change costs in each, waits for the planned `measurement` task.
+  faster, and what a membership change costs in each, was not measured.
 - **Both forms keep the closure.** The recursive form never reads it, but its membership changes
   still write it, so the service can switch forms between starts.
 - **Changes that nest groups take turns** across the whole database, through one advisory lock.

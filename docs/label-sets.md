@@ -268,8 +268,7 @@ shows each caller's document list with the labels in place.
 - **No test runs two transactions against the label functions.** A constraint refuses a row that
   another transaction adds between a function's check and its write, and that refusal aborts the
   caller's transaction; no test drives it.
-- **The cost of the label step isn't covered here.** The planned `measurement` task times it within
-  the predicate.
+- **The cost of the label step isn't covered here.** It was not measured.
 - **A label nobody holds can hide a document from everyone.** A labeler who adds a label it lacks
   loses the document, and only a caller who passes every set on it and may label it can take the
   label off. An administrator gives the label to such a caller, as

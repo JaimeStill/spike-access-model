@@ -181,8 +181,8 @@ with an Intel Core Ultra 9 185H, 22 cores, and 31 GiB of memory:
 
 The run took 81 minutes. The proof prints each page's time and fails none for being slow, up to a
 limit of ten minutes a page. **These times show what the proof costs, not how fast the service is.**
-They are single readings, many of them of pages a hundred times the service's limit. The planned
-`measurement` task reports latency.
+They are single readings, many of them of pages a hundred times the service's limit. Latency was not
+measured.
 
 ## Limits
 
