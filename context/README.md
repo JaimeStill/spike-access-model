@@ -28,10 +28,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 1. One predicate decides unit, document, and service-wide grants, for people and machines, on lists,
    totals, single reads, and commands: [One predicate decides](../docs/one-predicate.md).
 2. Nested groups work through a recursive query and a closure table, compared on reads and on
-   membership changes: [Nested groups](../docs/nested-groups.md). The cost comparison waits for the
-   `measurement` task.
+   membership changes: [Nested groups](../docs/nested-groups.md). The cost comparison was not done.
 3. Labels block a reader despite any grant, in `all` and `any` sets:
-   [Label sets](../docs/label-sets.md). The cost of the label step waits for the `measurement` task.
+   [Label sets](../docs/label-sets.md). The cost of the label step was not measured.
 4. Subjects, groups, memberships, grants, and labels are managed through routes the same predicate
    authorizes: [Access management](../docs/access-management.md).
 5. Every access change emits one event that listening clients follow:
@@ -40,12 +39,31 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    [Sharing](../docs/sharing.md).
 7. Every page and total matches an expected result computed independently of the SQL:
    [Every list matches](../docs/expected-lists.md).
-8. Latency and query plans are reported at 100,000 and 1 million documents, by kind of reader.
-9. SpiceDB makes the same decisions on the same data, with the cost of its checks, lists, and totals.
-10. The recommendation: go-auth's grant schema and scope predicate, and whether per-document
-    sharing still triggers a relationship store.
+8. Not done: latency and query plans at 100,000 and 1 million documents, by kind of reader.
+9. Not done: SpiceDB making the same decisions on the same data, with the cost of its checks, lists,
+   and totals.
+10. The recommendation is [the answer](#the-answer).
 
 ## The answer
+
+**Yes for the decisions and the exact lists. The cost was not measured.**
+
+1. One SQL predicate decides grants on units, on documents, and service-wide, for people, machines,
+   and nested groups, with label sets, sharing with a named person, and management. It decides
+   lists, totals, single reads, and commands alike. Proven by the integration suite.
+2. Every page and total checked equals an expected result computed without SQL, at 2,000, 100,000,
+   and 1 million documents. At the two full sizes, 100-row pages were only sampled. Proven by
+   `mise run integration:standing`.
+3. Latency and query plans were not measured, and the SpiceDB version was not built.
+
+Sharing a document with a named person doesn't need a relationship store for correctness. This
+spike can't say what the predicate costs at scale, or how it compares with SpiceDB.
+
+The spike stopped here because the direction changed, not because the predicate failed. The
+workspace now tests SpiceDB as each system of record's access authority, in
+[spike-spicedb](https://github.com/JaimeStill/spike-spicedb). This spike's roles, label sets, and
+resource model are evidence there, not requirements. Its predicate, its data generator, and its
+evaluator remain usable.
 
 ## Capability map
 
@@ -76,9 +94,6 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   [`dataset`](../dataset/), with the evaluator that computes the expected lists without SQL, the
   loader, and the command behind `mise run db:load`, [`cmd/dataset`](../cmd/dataset/):
   [Every list matches](../docs/expected-lists.md)
-- **measurement** (planned): latency and query plans by kind of reader
-- **spicedb** (planned): the SpiceDB version, the only store of grants, memberships, and labels,
-  loaded from the same generated data
 
 ## Prior art
 

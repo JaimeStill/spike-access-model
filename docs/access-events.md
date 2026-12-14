@@ -204,10 +204,10 @@ warden events: 400 Bad Request: the stream does not know the cursor: "1:0" was t
 - **Nothing consumes the events.** No inbox consumer, outbox retention, or effect computed from a
   change is built.
 
-## What `spicedb` must match
+## What a SpiceDB version would match
 
-The `spicedb` version keeps access data in SpiceDB and emits from a relay that follows SpiceDB's
-Watch API, so only committed changes emit and none is lost. To keep one contract, it emits the same
-types, data, and subjects as the table above, sets `caller` from the SpiceDB transaction's
-metadata, and implements `AuthorizeService` on its management boundary, so the same follow route
-decides who may follow.
+No SpiceDB version was built. One would keep access data in SpiceDB and emit from a relay that
+follows SpiceDB's Watch API, so only committed changes emit and none is lost. To keep one contract,
+it would emit the same types, data, and subjects as the table above, set `caller` from the SpiceDB
+transaction's metadata, and implement `AuthorizeService` on its management boundary, so the same
+follow route decides who may follow.

@@ -108,5 +108,4 @@ runs without a database. The [README](../README.md#run-it) shows the same answer
 - **The pattern can't refer to the statement around it.** sqlate's includes take no arguments, so
   the pattern can't name a table alias that each statement chooses. It selects IDs on its own
   instead.
-- **Latency isn't covered here.** The planned `measurement` task reports it, with query plans, at
-  100,000 and 1 million documents.
+- **Latency isn't covered here.** Neither it nor the query plans were measured.
